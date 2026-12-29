@@ -26,15 +26,18 @@ jobs:
           test -f app/src/main/java/com/immortalmgs/txtvault/MainActivity.java
 
       - name: Set up Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK 35
-        uses: android-actions/setup-android@v3
+      - name: Set up Android SDK tools
+        uses: android-actions/setup-android@v4
         with:
-          packages: 'tools platform-tools platforms;android-35 build-tools;35.0.0'
+          packages: 'platform-tools'
+
+      - name: Install Android 35 platform and build tools
+        run: sdkmanager --sdk_root="$ANDROID_SDK_ROOT" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Set up Gradle 8.7
         uses: gradle/actions/setup-gradle@v4
