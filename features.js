@@ -42,22 +42,7 @@ function hasNativeFileBridge() {
   return Boolean(window.AndroidVault && typeof window.AndroidVault.saveTextFile === 'function');
 }
 
-function hasNativeBinaryFileBridge() {
-  return Boolean(window.AndroidVault && typeof window.AndroidVault.saveBinaryFile === 'function');
-}
-
-function isBlobContent(content) {
-  return typeof Blob !== 'undefined' && content instanceof Blob;
-}
-
-function isBinaryExport() {
-  return Boolean(currentExport && (currentExport.kind === 'zip' || isBlobContent(currentExport.content)));
-}
-
 function resetExportResult() {
-  if (currentExport && currentExport.url && typeof URL.revokeObjectURL === 'function') {
-    URL.revokeObjectURL(currentExport.url);
-  }
   currentExport = null;
   byId('exportOutput').value = '';
   byId('exportOutputLabel').textContent = 'Export text — copy or download';
@@ -72,25 +57,9 @@ function resetExportResult() {
 
 function prepareExportDownload(content, filename) {
   const link = byId('exportDownloadBtn');
-  currentExport.dataUrl = null;
-  currentExport.url = null;
-  try {
-    if (isBlobContent(content)) {
-      // ZIP data stays binary and is downloaded from a local Blob URL.
-      if (typeof URL.createObjectURL === 'function') currentExport.url = URL.createObjectURL(content);
-    } else {
-      // Text exports remain small, local data URLs with no network request.
-      currentExport.dataUrl = makeLocalTextUrl(content);
-    }
-  } catch (error) {
-    try {
-      const blob = isBlobContent(content) ? content : new Blob([content], { type: 'text/plain;charset=utf-8' });
-      currentExport.url = URL.createObjectURL(blob);
-    } catch (blobError) {
-      currentExport.url = null;
-    }
-  }
-  link.href = currentExport.dataUrl || currentExport.url || '#';
+  // Text exports use a local data URL; no binary runtime is required.
+  currentExport.dataUrl = makeLocalTextUrl(content);
+  link.href = currentExport.dataUrl;
   link.setAttribute('download', filename);
   link.removeAttribute('aria-disabled');
 }
@@ -148,13 +117,11 @@ function openExportModal() {
 function updateExportChoice() {
   if (currentExport) resetExportResult();
   const type = document.querySelector('input[name="exportType"]:checked').value;
-  const encrypted = type === 'encrypted' || type === 'encryptedZip';
+  const encrypted = type === 'encrypted';
   byId('exportPasswordWrap').classList.toggle('hidden', !encrypted);
-  byId('exportInfo').textContent = type === 'encryptedZip'
-    ? 'Encrypted ZIP: AES-256 password protection with passwords.txt inside. Use an AES-capable ZIP app such as 7-Zip to open it elsewhere.'
-    : type === 'encrypted'
-      ? 'Encrypted .txt: protected with your export password and only for this app. The readable text inside uses Site -> password with indented details.'
-      : 'Decrypted .txt: Site -> password, with optional indented Account, Email, Username, and Notes lines. Create the export, then Copy text or Download file.';
+  byId('exportInfo').textContent = encrypted
+    ? 'Encrypted .txt: protected with your export password and only for this app. The readable text inside uses Site -> password with indented details.'
+    : 'Decrypted .txt: Site -> password, with optional indented Account, Email, Username, and Notes lines. Create the export, then Copy text or Download file.';
 }
 
 function openImportModal() {
@@ -172,7 +139,7 @@ function openImportModal() {
   byId('importPasswordWrap').classList.add('hidden');
   resetFeaturePassword('importPassword', 'importShowBtn');
   clearFeatureError('importError');
-  byId('importInfo').textContent = 'Choose a readable .txt/.json file, an encrypted .txt, or a .zip. ZIPs can be password-protected; enter their password when asked.';
+  byId('importInfo').textContent = 'Choose a readable .txt/.json file or an encrypted .txt. Enter the export password when asked.';
   byId('importModal').classList.remove('hidden');
 }
 
@@ -527,27 +494,12 @@ async function decryptExportText(record, password) {
 }
 
 function downloadExport(content, filename) {
-  let url = currentExport && (currentExport.dataUrl || currentExport.url);
-  let temporaryUrl = false;
-  if (!url) {
-    try {
-      const blob = isBlobContent(content)
-        ? content
-        : new Blob([content], { type: 'text/plain;charset=utf-8' });
-      url = URL.createObjectURL(blob);
-      temporaryUrl = true;
-    } catch (error) {
-      if (isBlobContent(content)) throw error;
-      url = makeLocalTextUrl(content);
-    }
-  }
   const link = document.createElement('a');
-  link.href = url;
+  link.href = makeLocalTextUrl(content);
   link.setAttribute('download', filename);
   document.body.appendChild(link);
   link.click();
   link.remove();
-  if (temporaryUrl) setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 async function exportVault() {
@@ -556,8 +508,7 @@ async function exportVault() {
   const selectedType = document.querySelector('input[name="exportType"]:checked');
   if (!selectedType) return;
   const type = selectedType.value;
-  const zip = type === 'encryptedZip';
-  const encrypted = type === 'encrypted' || zip;
+  const encrypted = type === 'encrypted';
   const password = byId('exportPassword').value;
   if (encrypted && password.length < 8) {
     showFeatureError('exportError', 'Use at least 8 characters for the export password.');
@@ -569,15 +520,7 @@ async function exportVault() {
     const text = buildTextExport(entries);
     let content = text;
     let filename = 'txt-passwords.txt';
-    let kind = 'text';
-    let mimeType = 'text/plain;charset=utf-8';
-    if (zip) {
-      if (!cryptoAvailable()) throw new Error('Encryption unavailable');
-      content = await createEncryptedZip(text, password);
-      filename = 'txt-passwords-encrypted.zip';
-      kind = 'zip';
-      mimeType = 'application/zip';
-    } else if (type === 'encrypted') {
+    if (encrypted) {
       if (!cryptoAvailable()) throw new Error('Encryption unavailable');
       const salt = window.crypto.getRandomValues(new Uint8Array(16));
       const key = await deriveVaultKey(password, salt, PBKDF2_ITERATIONS);
@@ -591,37 +534,26 @@ async function exportVault() {
       });
       filename = 'txt-passwords-encrypted.txt';
     }
-    if (currentExport && currentExport.url && typeof URL.revokeObjectURL === 'function') {
-      URL.revokeObjectURL(currentExport.url);
-    }
-    currentExport = { content, filename, url: null, dataUrl: null, kind, mimeType };
+    currentExport = { content, filename, dataUrl: null };
     prepareExportDownload(content, filename);
-    byId('exportOutputLabel').textContent = zip ? 'ZIP export — download file' : 'Export text — copy or download';
-    byId('exportCopyHint').textContent = zip
-      ? 'The ZIP is created locally. Download it and open it with an AES-capable app such as 7-Zip; its password is required.'
-      : 'The file is created locally on your device — no online storage. If your preview blocks Download, use Copy text and save the pasted text as a .txt file.';
-    byId('exportCopyBtn').disabled = zip;
-    byId('exportOutput').value = zip
-      ? 'Password-protected ZIP created. Use Download file to save it.'
-      : content;
+    byId('exportOutputLabel').textContent = 'Export text — copy or download';
+    byId('exportCopyHint').textContent = 'The file is created locally on your device — no online storage. If your preview blocks Download, use Copy text and save the pasted text as a .txt file.';
+    byId('exportCopyBtn').disabled = false;
+    byId('exportOutput').value = content;
     byId('exportOutputWrap').classList.remove('hidden');
-    const nativeSave = zip ? hasNativeBinaryFileBridge() : hasNativeFileBridge();
-    if (nativeSave) {
+    if (hasNativeFileBridge()) {
       // Android's Download file button opens the local Save File picker.
-      // Do not launch a second, automatic WebView download here.
       showToast('Export ready — tap Download file to save it locally');
     } else {
       try {
         downloadExport(content, filename);
       } catch (downloadError) {
-        // The visible status/text is a preview-safe fallback.
+        // The visible text remains available when a preview blocks downloads.
       }
-      showToast(zip ? 'Export ready — download the ZIP file' : 'Export ready — download it or copy the text');
+      showToast('Export ready — download it or copy the text');
     }
   } catch (error) {
-    showFeatureError('exportError', error && error.message === 'ZIP support unavailable'
-      ? 'ZIP support is unavailable in this browser. Encrypted .txt export is still available.'
-      : 'Could not create the export. Please try again.');
+    showFeatureError('exportError', 'Could not create the export. Please try again.');
   } finally {
     button.disabled = false;
   }
@@ -629,27 +561,19 @@ async function exportVault() {
 
 function selectExportText(showMessage = true) {
   if (!currentExport) return;
-  if (isBinaryExport()) {
-    if (showMessage) showToast('ZIP export is binary — use Download file');
-    return;
-  }
   const output = byId('exportOutput');
   output.focus();
   output.select();
   try {
     output.setSelectionRange(0, output.value.length);
   } catch (error) {
-    // select() above is sufficient on browsers without setSelectionRange.
+    // select() above is sufficient in browsers without setSelectionRange.
   }
   if (showMessage) showToast('Text selected — use your device Copy option');
 }
 
 async function copyExportText() {
   if (!currentExport) return;
-  if (isBinaryExport()) {
-    showToast('ZIP export is binary — use Download file');
-    return;
-  }
   const output = byId('exportOutput');
   output.focus();
   output.select();
@@ -684,21 +608,14 @@ async function downloadCurrentExport(event) {
     return;
   }
 
-  const binary = isBinaryExport();
-  if ((!binary && hasNativeFileBridge()) || (binary && hasNativeBinaryFileBridge())) {
+  if (hasNativeFileBridge()) {
     if (event) event.preventDefault();
     try {
-      if (binary) {
-        const base64 = await blobToBase64(currentExport.content);
-        window.AndroidVault.saveBinaryFile(currentExport.filename, base64);
-      } else {
-        window.AndroidVault.saveTextFile(currentExport.filename, currentExport.content);
-      }
-      return;
+      window.AndroidVault.saveTextFile(currentExport.filename, currentExport.content);
     } catch (error) {
-      showToast(binary ? 'File picker unavailable — try Download file again' : 'File picker unavailable — use Copy text');
-      return;
+      showToast('File picker unavailable — use Copy text');
     }
+    return;
   }
 
   const downloadLink = byId('exportDownloadBtn');
@@ -706,11 +623,9 @@ async function downloadCurrentExport(event) {
   const inPreview = window.self !== window.top;
   const onAndroid = /Android/i.test(navigator.userAgent || '');
   const hasSavePicker = typeof window.showSaveFilePicker === 'function';
-  const hasLocalFile = Boolean(currentExport.dataUrl || currentExport.url);
-  if (supportsDownload && hasLocalFile && !inPreview && !hasSavePicker) {
-    // Let a normal browser handle the local data/Blob URL directly. No
-    // network request or online storage is involved.
-    showToast(binary ? 'Download requested — if blocked, try again' : 'Download requested — if blocked, use Copy text');
+  if (supportsDownload && currentExport.dataUrl && !inPreview && !hasSavePicker) {
+    // Let a normal browser handle the local data URL directly.
+    showToast('Download requested — if blocked, use Copy text');
     return;
   }
 
@@ -735,12 +650,12 @@ async function downloadCurrentExport(event) {
     fallbackDownloadNeeded = true;
     try {
       const file = new File([currentExport.content], currentExport.filename, {
-        type: currentExport.mimeType || (binary ? 'application/zip' : 'text/plain')
+        type: 'text/plain;charset=utf-8'
       });
       const canShare = !navigator.canShare || navigator.canShare({ files: [file] });
       if (canShare) {
         await navigator.share({ files: [file], title: currentExport.filename });
-        showToast(binary ? 'Share sheet opened — choose Save to Files' : 'Share sheet opened — choose Save to Files or a text editor');
+        showToast('Share sheet opened — choose Save to Files or a text editor');
         return;
       }
     } catch (error) {
@@ -755,12 +670,12 @@ async function downloadCurrentExport(event) {
       // Copy text remains available below.
     }
   }
-  if (!currentExport.url && !currentExport.dataUrl && !fallbackDownloadNeeded) {
+  if (!currentExport.dataUrl && !fallbackDownloadNeeded) {
     if (event) event.preventDefault();
-    showToast(binary ? 'Download the ZIP file instead' : 'Copy text and paste into a text editor instead');
+    showToast('Copy text and paste into a text editor instead');
     return;
   }
-  showToast(binary ? 'Download requested — if blocked, try again' : 'Download requested — if blocked, use Copy text');
+  showToast('Download requested — if blocked, use Copy text');
 }
 
 function readFileWithReader(file) {
@@ -786,45 +701,13 @@ async function readFileText(file) {
   return readFileWithReader(file);
 }
 
-function readFileBytesWithReader(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(new Uint8Array(reader.result));
-    reader.onerror = () => reject(reader.error || new Error('File read failed'));
-    reader.readAsArrayBuffer(file);
-  });
-}
-
-async function readFileBytes(file) {
-  if (!file) throw new Error('No file selected');
-  if (typeof file.arrayBuffer === 'function') {
-    try {
-      const buffer = await file.arrayBuffer();
-      if (buffer) return new Uint8Array(buffer);
-    } catch (error) {
-      // Use FileReader for content:// files that reject arrayBuffer().
-    }
-  }
-  return readFileBytesWithReader(file);
-}
-
-function isZipFile(file, bytes) {
-  const name = String(file && file.name || '').toLowerCase();
-  const type = String(file && file.type || '').toLowerCase();
-  if (name.endsWith('.zip') || type === 'application/zip' || type === 'application/x-zip-compressed') return true;
-  return bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b &&
-    ((bytes[2] === 3 && bytes[3] === 4) ||
-      (bytes[2] === 5 && bytes[3] === 6) ||
-      (bytes[2] === 7 && bytes[3] === 8));
-}
-
 function loadImportFile(file) {
   if (importFileLoad && importFileLoad.file === file) return importFileLoad.promise;
-  const promise = (async () => {
-    const bytes = await readFileBytes(file);
-    if (isZipFile(file, bytes)) return { kind: 'zip', file, bytes };
-    return { kind: 'text', file, text: textDecoder.decode(bytes).replace(/^\uFEFF/, '') };
-  })();
+  const promise = readFileText(file).then(text => ({
+    kind: 'text',
+    file,
+    text: String(text || '').replace(/^\uFEFF/, '')
+  }));
   importFileLoad = { file, promise };
   const clear = () => {
     if (importFileLoad && importFileLoad.promise === promise) importFileLoad = null;
@@ -833,90 +716,13 @@ function loadImportFile(file) {
   return promise;
 }
 
-function zipAvailable() {
-  return Boolean(window.zip &&
-    typeof window.zip.ZipReader === 'function' && typeof window.zip.ZipWriter === 'function' &&
-    typeof window.zip.Uint8ArrayReader === 'function' && typeof window.zip.Uint8ArrayWriter === 'function');
-}
-
-async function createEncryptedZip(text, password) {
-  if (!zipAvailable()) throw new Error('ZIP support unavailable');
-  const writer = new window.zip.ZipWriter(
-    new window.zip.Uint8ArrayWriter(),
-    { useWebWorkers: false }
-  );
-  await writer.add('passwords.txt', new window.zip.Uint8ArrayReader(textEncoder.encode(text)), {
-    password,
-    encryptionStrength: 3,
-    zipCrypto: false
-  });
-  const bytes = await writer.close();
-  return new Blob([bytes], { type: 'application/zip' });
-}
-
-function isTextZipEntry(entry) {
-  const name = String(entry.filename || '').toLowerCase();
-  return /\.(txt|text|json|csv|md)$/.test(name) || String(entry.type || '').toLowerCase().startsWith('text/');
-}
-
-async function readZipExportText(file, password) {
-  if (!zipAvailable()) throw new Error('ZIP support unavailable');
-  const bytes = await readFileBytes(file);
-  const reader = new window.zip.ZipReader(new window.zip.Uint8ArrayReader(bytes), {
-    password: password || undefined,
-    useWebWorkers: false
-  });
-  try {
-    const entries = await reader.getEntries();
-    const files = entries.filter(entry => !entry.directory);
-    if (!files.length) throw new Error('ZIP archive is empty');
-    if (!password && files.some(entry => entry.encrypted)) {
-      const error = new Error('ZIP password required');
-      error.code = 'ZIP_PASSWORD_REQUIRED';
-      throw error;
-    }
-    const textEntries = files.filter(isTextZipEntry);
-    const selectedEntries = textEntries.length ? textEntries : files;
-    let text = '';
-    for (const entry of selectedEntries) {
-      const contentBytes = await entry.getData(new window.zip.Uint8ArrayWriter());
-      const content = textDecoder.decode(contentBytes);
-      if (content) text += (text ? '\n' : '') + content;
-    }
-    return text;
-  } finally {
-    try { await reader.close(); } catch (error) { /* The read result/error is more useful. */ }
-  }
-}
-
-async function blobToBase64(blob) {
-  try {
-    if (typeof blob.arrayBuffer === 'function') {
-      const bytes = new Uint8Array(await blob.arrayBuffer());
-      let binary = '';
-      for (let index = 0; index < bytes.length; index += 8192) {
-        binary += String.fromCharCode.apply(null, bytes.subarray(index, index + 8192));
-      }
-      return btoa(binary);
-    }
-  } catch (error) {
-    // Fall through to FileReader for older WebViews.
-  }
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || '').split(',')[1] || '');
-    reader.onerror = () => reject(reader.error || new Error('Could not encode file'));
-    reader.readAsDataURL(blob);
-  });
-}
-
 function updateImportSource(text = byId('importText').value, showErrors = false) {
   clearFeatureError('importError');
   const source = String(text || '');
   if (!source.trim()) {
     pendingImport = null;
     byId('importPasswordWrap').classList.add('hidden');
-    byId('importInfo').textContent = 'Paste export text or choose a .txt, .json, or .zip file. Text accepts Site -> password or Site: password, with optional indented details.';
+    byId('importInfo').textContent = 'Paste export text or choose a .txt or .json file. Text accepts Site -> password or Site: password, with optional indented details.';
     return;
   }
   try {
@@ -933,13 +739,6 @@ function updateImportSource(text = byId('importText').value, showErrors = false)
   }
 }
 
-function showZipImportPrompt(file) {
-  pendingImport = { kind: 'zip', file };
-  byId('importText').value = '';
-  byId('importPasswordWrap').classList.remove('hidden');
-  byId('importInfo').textContent = 'ZIP loaded. Enter its password if it is encrypted, then tap Import passwords.';
-}
-
 async function handleImportFile() {
   if (!vaultUnlocked) return;
   clearFeatureError('importError');
@@ -953,10 +752,6 @@ async function handleImportFile() {
   try {
     const loaded = await loadImportFile(file);
     if (request !== importFileRequest) return;
-    if (loaded.kind === 'zip') {
-      showZipImportPrompt(loaded.file);
-      return;
-    }
     byId('importText').value = loaded.text;
     updateImportSource(loaded.text, true);
     if (pendingImport) {
@@ -976,7 +771,6 @@ async function importVault() {
   const button = byId('importConfirmBtn');
   const selectedFile = byId('importFile').files && byId('importFile').files[0];
   let source = byId('importText').value;
-  let zipFile = null;
   const request = importFileRequest;
 
   try {
@@ -993,26 +787,18 @@ async function importVault() {
         return;
       }
       if (request !== importFileRequest) return;
-      if (loaded.kind === 'zip') {
-        zipFile = loaded.file;
-        showZipImportPrompt(loaded.file);
-      } else {
-        source = loaded.text || loaded.rawText || '';
-        byId('importText').value = source;
-        updateImportSource(source, true);
-        if (pendingImport) {
-          pendingImport.kind = 'text';
-          pendingImport.file = selectedFile;
-        }
+      source = loaded.text || loaded.rawText || '';
+      byId('importText').value = source;
+      updateImportSource(source, true);
+      if (pendingImport) {
+        pendingImport.kind = 'text';
+        pendingImport.file = selectedFile;
       }
-    } else if (!source.trim() && pendingImport && pendingImport.kind === 'zip') {
-      zipFile = pendingImport.file;
-      byId('importPasswordWrap').classList.remove('hidden');
     } else if (!source.trim() && pendingImport && pendingImport.rawText) {
       source = pendingImport.rawText;
     }
 
-    if (!zipFile && !source.trim()) {
+    if (!source.trim()) {
       showFeatureError('importError', selectedFile
         ? 'The selected file is empty. Choose a non-empty export or paste export text.'
         : 'Choose an export file or paste export text first.');
@@ -1020,31 +806,26 @@ async function importVault() {
     }
 
     button.disabled = true;
+    const payload = parseImportPayload(source);
+    pendingImport = { kind: 'text', rawText: source, payload };
+    if (selectedFile) pendingImport.file = selectedFile;
+    byId('importPasswordWrap').classList.toggle('hidden', !payload.encrypted);
+
     let imported;
-    if (zipFile) {
-      const text = await readZipExportText(zipFile, byId('importPassword').value);
+    if (payload.encrypted) {
+      const password = byId('importPassword').value;
+      if (!password) {
+        showFeatureError('importError', 'Enter the export password.');
+        return;
+      }
+      if (!cryptoAvailable()) throw new Error('Decryption unavailable');
+      const text = await decryptExportText(payload.record, password);
       if (request !== importFileRequest) return;
       imported = parseTextExport(text);
+    } else if (payload.entries) {
+      imported = payload.entries;
     } else {
-      const payload = parseImportPayload(source);
-      pendingImport = { kind: 'text', rawText: source, payload };
-      if (selectedFile) pendingImport.file = selectedFile;
-      byId('importPasswordWrap').classList.toggle('hidden', !payload.encrypted);
-      if (payload.encrypted) {
-        const password = byId('importPassword').value;
-        if (!password) {
-          showFeatureError('importError', 'Enter the export password.');
-          return;
-        }
-        if (!cryptoAvailable()) throw new Error('Decryption unavailable');
-        const text = await decryptExportText(payload.record, password);
-        if (request !== importFileRequest) return;
-        imported = parseTextExport(text);
-      } else if (payload.entries) {
-        imported = payload.entries;
-      } else {
-        imported = parseTextExport(payload.text);
-      }
+      imported = parseTextExport(payload.text);
     }
 
     if (request !== importFileRequest) return;
@@ -1073,15 +854,7 @@ async function importVault() {
     showToast(`Imported ${newEntries.length} password${newEntries.length === 1 ? '' : 's'}${skippedCount ? `; ${skippedCount} unreadable line${skippedCount === 1 ? '' : 's'} skipped` : ''}`);
   } catch (error) {
     if (request !== importFileRequest) return;
-    if (error && error.code === 'ZIP_PASSWORD_REQUIRED') {
-      showFeatureError('importError', 'Enter the ZIP export password.');
-    } else if (zipFile) {
-      showFeatureError('importError', byId('importPassword').value
-        ? 'Could not decrypt or read this ZIP. Check its password and text contents.'
-        : 'Enter the ZIP export password, or choose an unencrypted text export.');
-    } else {
-      showFeatureError('importError', 'Could not import this export. Check the text and export password.');
-    }
+    showFeatureError('importError', 'Could not import this export. Check the text and export password.');
   } finally {
     button.disabled = false;
   }
@@ -1197,7 +970,7 @@ byId('exportDownloadBtn').addEventListener('click', downloadCurrentExport);
 byId('importFile').addEventListener('change', handleImportFile);
 byId('importText').addEventListener('input', () => {
   // Pasting or editing text explicitly chooses text over a previously
-  // selected file, including a ZIP file.
+  // selected file.
   importFileRequest++;
   importFileLoad = null;
   pendingImport = null;

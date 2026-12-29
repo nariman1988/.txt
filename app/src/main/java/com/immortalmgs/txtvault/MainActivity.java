@@ -7,7 +7,6 @@ import android.content.ClipData;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
-import android.util.Base64;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -43,7 +42,7 @@ public class MainActivity extends Activity {
     private WebViewAssetLoader assetLoader;
     private ValueCallback<Uri[]> importCallback;
     private String pendingSaveName;
-    private byte[] pendingSaveContent;
+    private String pendingSaveContent;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -183,10 +182,10 @@ public class MainActivity extends Activity {
     }
 
     private void writePendingSave(Uri uri) {
-        byte[] content = pendingSaveContent == null ? new byte[0] : pendingSaveContent;
+        String content = pendingSaveContent == null ? "" : pendingSaveContent;
         try (OutputStream output = getContentResolver().openOutputStream(uri)) {
             if (output == null) throw new IOException("No output stream");
-            output.write(content);
+            output.write(content.getBytes(StandardCharsets.UTF_8));
             output.flush();
             notifyWeb("File saved locally");
         } catch (IOException | SecurityException error) {
@@ -197,15 +196,11 @@ public class MainActivity extends Activity {
     }
 
     private void launchSaveFile(String filename, String content) {
-        launchSaveFile(filename, content == null ? new byte[0] : content.getBytes(StandardCharsets.UTF_8));
-    }
-
-    private void launchSaveFile(String filename, byte[] content) {
         pendingSaveName = safeFileName(filename);
-        pendingSaveContent = content == null ? new byte[0] : content;
+        pendingSaveContent = content == null ? "" : content;
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
-        intent.setType(pendingSaveName.toLowerCase(Locale.US).endsWith(".zip") ? "application/zip" : "text/plain");
+        intent.setType("text/plain");
         intent.putExtra(Intent.EXTRA_TITLE, pendingSaveName);
         try {
             startActivityForResult(intent, REQUEST_SAVE_FILE);
@@ -219,7 +214,7 @@ public class MainActivity extends Activity {
         String name = filename == null ? "txt-passwords.txt" : filename.replaceAll("[^A-Za-z0-9._-]", "_");
         if (name.length() == 0) name = "txt-passwords.txt";
         String lowerName = name.toLowerCase(Locale.US);
-        if (!lowerName.endsWith(".txt") && !lowerName.endsWith(".zip")) name += ".txt";
+        if (!lowerName.endsWith(".txt")) name += ".txt";
         return name;
     }
 
@@ -296,21 +291,6 @@ public class MainActivity extends Activity {
                 @Override
                 public void run() {
                     launchSaveFile(filename, content);
-                }
-            });
-        }
-
-        @JavascriptInterface
-        public void saveBinaryFile(final String filename, final String base64Content) {
-            runOnUiThread(new Runnable() {
-                @Override
-                public void run() {
-                    try {
-                        byte[] content = Base64.decode(base64Content == null ? "" : base64Content, Base64.DEFAULT);
-                        launchSaveFile(filename, content);
-                    } catch (IllegalArgumentException error) {
-                        notifyWeb("Could not encode file — try again");
-                    }
                 }
             });
         }
