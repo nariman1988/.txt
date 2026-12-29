@@ -3,7 +3,9 @@ package com.immortalmgs.txtvault;
 import android.content.Context;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -12,6 +14,9 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+
+import androidx.core.content.ContextCompat;
+import androidx.core.graphics.drawable.DrawableCompat;
 
 import java.util.Locale;
 
@@ -105,6 +110,18 @@ final class NativeUi {
         return view;
     }
 
+    private static StateListDrawable buttonBackground(Context context, int radius, boolean primary,
+                                                       boolean dark) {
+        int fill = primary ? color(context, dark, "#2563EB", "#2563EB") : blueSurfaceStrong(context, dark);
+        int pressedFill = primary ? color(context, dark, "#1D4ED8", "#1D4ED8") : blueSurface(context, dark);
+        int stroke = primary ? color(context, dark, "#2563EB", "#2563EB") : blueBorder(context, dark);
+        StateListDrawable states = new StateListDrawable();
+        states.addState(new int[]{android.R.attr.state_pressed},
+                box(context, radius, pressedFill, stroke, primary ? 0 : 1));
+        states.addState(new int[]{}, box(context, radius, fill, stroke, primary ? 0 : 1));
+        return states;
+    }
+
     static Button button(Context context, String label, boolean primary, boolean dark) {
         Button view = new Button(context);
         view.setText(label);
@@ -112,15 +129,18 @@ final class NativeUi {
         view.setTextSize(14);
         view.setTypeface(Typeface.DEFAULT_BOLD);
         view.setTextColor(primary ? Color.WHITE : blue(context, dark));
-        view.setBackground(pill(context,
-                primary ? color(context, dark, "#2563EB", "#2563EB")
-                        : blueSurfaceStrong(context, dark),
-                primary ? color(context, dark, "#2563EB", "#2563EB")
-                        : blueBorder(context, dark), 1));
-        view.setPadding(dp(context, 18), dp(context, 10), dp(context, 18), dp(context, 10));
+        view.setGravity(Gravity.CENTER);
+        view.setBackground(buttonBackground(context, primary ? 999 : 14, primary, dark));
+        view.setPadding(dp(context, 16), dp(context, 12), dp(context, 16), dp(context, 12));
         view.setMinWidth(0);
-        view.setMinHeight(dp(context, 44));
-        view.setElevation(primary ? dp(context, 3) : 0);
+        view.setMinHeight(dp(context, 48));
+        view.setElevation(primary ? dp(context, 4) : 0);
+        return view;
+    }
+
+    static Button buttonWithIcon(Context context, String label, boolean primary, boolean dark, int iconRes) {
+        Button view = button(context, label, primary, dark);
+        setIcon(view, iconRes, primary ? Color.WHITE : blue(context, dark), 20);
         return view;
     }
 
@@ -130,14 +150,23 @@ final class NativeUi {
         view.setAllCaps(false);
         view.setTextSize(12);
         view.setTypeface(Typeface.DEFAULT_BOLD);
-        view.setTextColor(primary ? Color.WHITE : mutedText(context, dark));
-        view.setBackground(box(context, 10,
-                primary ? color(context, dark, "#2563EB", "#2563EB") : blueSurface(context, dark),
-                primary ? color(context, dark, "#2563EB", "#2563EB") : blueBorder(context, dark), 1));
-        view.setPadding(dp(context, 10), dp(context, 6), dp(context, 10), dp(context, 6));
+        view.setTextColor(primary ? Color.WHITE : blue(context, dark));
+        view.setGravity(Gravity.CENTER);
+        view.setBackground(buttonBackground(context, 12, primary, dark));
+        view.setPadding(dp(context, 12), dp(context, 8), dp(context, 12), dp(context, 8));
         view.setMinWidth(0);
-        view.setMinHeight(dp(context, 36));
+        view.setMinHeight(dp(context, 40));
         return view;
+    }
+
+    static void setIcon(TextView view, int iconRes, int color, int sizeDp) {
+        Drawable drawable = ContextCompat.getDrawable(view.getContext(), iconRes);
+        if (drawable == null) return;
+        DrawableCompat.setTint(drawable, color);
+        int size = dp(view.getContext(), sizeDp);
+        drawable.setBounds(0, 0, size, size);
+        view.setCompoundDrawables(drawable, null, null, null);
+        view.setCompoundDrawablePadding(dp(view.getContext(), 8));
     }
 
     static TextView pill(Context context, String value, boolean dark) {
@@ -146,6 +175,17 @@ final class NativeUi {
         view.setGravity(Gravity.CENTER);
         view.setBackground(pill(context, blueSurfaceStrong(context, dark), blueBorder(context, dark), 1));
         view.setPadding(dp(context, 12), dp(context, 7), dp(context, 12), dp(context, 7));
+        return view;
+    }
+
+    static TextView link(Context context, String value, int iconRes, boolean dark) {
+        TextView view = text(context, value, 13, blue(context, dark));
+        view.setTypeface(Typeface.DEFAULT_BOLD);
+        view.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        view.setBackground(box(context, 14, blueSurfaceStrong(context, dark), blueBorder(context, dark), 1));
+        view.setPadding(dp(context, 14), dp(context, 12), dp(context, 14), dp(context, 12));
+        view.setMinHeight(dp(context, 48));
+        setIcon(view, iconRes, blue(context, dark), 20);
         return view;
     }
 
