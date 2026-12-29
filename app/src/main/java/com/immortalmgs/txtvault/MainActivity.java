@@ -15,8 +15,12 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
 import android.widget.Toast;
 
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.webkit.WebViewAssetLoader;
 
 import org.json.JSONObject;
@@ -78,6 +82,13 @@ public class MainActivity extends Activity {
             public boolean shouldOverrideUrlLoading(WebView view, String url) {
                 return openExternalIfNeeded(url);
             }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                if (url.startsWith(ASSET_ORIGIN)) {
+                    view.evaluateJavascript("document.documentElement.classList.add('android-app');", null);
+                }
+            }
         });
 
         webView.setWebChromeClient(new WebChromeClient() {
@@ -97,7 +108,23 @@ public class MainActivity extends Activity {
             }
         });
 
-        setContentView(webView);
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(0xFFFFFFFF);
+        root.addView(webView, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
+        setContentView(root);
+
+        // Keep the top bar and controls below the status bar, camera cutout,
+        // and Dynamic Island instead of drawing them underneath the notch.
+        ViewCompat.setOnApplyWindowInsetsListener(root, (view, windowInsets) -> {
+            Insets insets = windowInsets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+            view.setPadding(insets.left, insets.top, insets.right, insets.bottom);
+            return windowInsets;
+        });
+        ViewCompat.requestApplyInsets(root);
+
         // Always start with a fresh document. Session restoration in app.js
         // decides whether the vault may remain unlocked after recreation.
         webView.loadUrl(APP_URL);
@@ -206,6 +233,26 @@ public class MainActivity extends Activity {
                 ? "if (typeof vaultUnlocked !== 'undefined' && vaultUnlocked && typeof handlePageShow === 'function') { handlePageShow({ persisted: true }); }"
                 : "if (typeof handlePageHide === 'function') { handlePageHide(); }";
         webView.evaluateJavascript(script, null);
+    }
+
+    private void systemBack() {
+        super.onBackPressed();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (webView == null) {
+            systemBack();
+            return;
+        }
+        webView.evaluateJavascript(
+                "typeof handleAndroidBack === 'function' ? handleAndroidBack() : false",
+                new ValueCallback<String>() {
+                    @Override
+                    public void onReceiveValue(String result) {
+                        if (!Boolean.parseBoolean(result) && !isFinishing()) systemBack();
+                    }
+                });
     }
 
     @Override

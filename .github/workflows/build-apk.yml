@@ -24,6 +24,9 @@ jobs:
           node --check features.js
           test -f app/src/main/AndroidManifest.xml
           test -f app/src/main/java/com/immortalmgs/txtvault/MainActivity.java
+          test -f app/src/main/res/mipmap-mdpi/ic_launcher.png
+          grep -q 'id="entryDetailTab"' index.html
+          grep -q 'id="vaultMain"' index.html
 
       - name: Set up Java 17
         uses: actions/setup-java@v5
