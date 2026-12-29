@@ -9,6 +9,7 @@ var SESSION_STORE = 'sessions';
 var SESSION_ID = 'current';
 var SESSION_INVALID_KEY = '.txt_vault_session_invalid';
 var PLAIN_SESSION_KEY = '.txt_vault_plain_session';
+var THEME_STORAGE_KEY = '.txt_theme';
 var textEncoder = new TextEncoder();
 var textDecoder = new TextDecoder();
 
@@ -35,6 +36,58 @@ var initializeVersion = 0;
 
 function byId(id) {
   return document.getElementById(id);
+}
+
+function getSavedTheme() {
+  try {
+    const value = localStorage.getItem(THEME_STORAGE_KEY);
+    return value === 'dark' || value === 'light' ? value : null;
+  } catch (error) {
+    return null;
+  }
+}
+
+function getSystemTheme() {
+  return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
+
+function applyTheme(theme, persist = false) {
+  const value = theme === 'dark' ? 'dark' : 'light';
+  const dark = value === 'dark';
+  document.documentElement.dataset.theme = value;
+  document.documentElement.style.colorScheme = value;
+  document.querySelectorAll('[data-theme-toggle]').forEach(button => {
+    const label = dark ? 'Switch to light mode' : 'Switch to dark mode';
+    button.setAttribute('aria-pressed', String(dark));
+    button.setAttribute('aria-label', label);
+    button.title = label;
+    const text = button.querySelector('.theme-toggle-label');
+    if (text) text.textContent = dark ? 'Light' : 'Dark';
+  });
+  const themeColor = document.querySelector('meta[name="theme-color"]');
+  if (themeColor) themeColor.setAttribute('content', dark ? '#0F172A' : '#2563EB');
+  if (persist) {
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, value);
+    } catch (error) {
+      // The selected theme still works when storage is unavailable.
+    }
+  }
+}
+
+function initializeTheme() {
+  applyTheme(getSavedTheme() || getSystemTheme(), false);
+  if (!window.matchMedia) return;
+  const query = window.matchMedia('(prefers-color-scheme: dark)');
+  const update = () => {
+    if (!getSavedTheme()) applyTheme(query.matches ? 'dark' : 'light', false);
+  };
+  if (query.addEventListener) query.addEventListener('change', update);
+  else if (query.addListener) query.addListener(update);
+}
+
+function toggleTheme() {
+  applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark', true);
 }
 
 // Base64 helpers keep the encrypted vault portable in localStorage.
@@ -1295,4 +1348,6 @@ async function initialize() {
   }
 }
 
+initializeTheme();
+document.querySelectorAll('[data-theme-toggle]').forEach(button => button.addEventListener('click', toggleTheme));
 initialize();

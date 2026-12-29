@@ -112,3 +112,25 @@ jobs:
               --notes "Installable debug build of the .txt password vault. Use test credentials only." \
               --prerelease
           fi
+
+      - name: Publish full release for version 1.2
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: '1.2'
+        run: |
+          set -euo pipefail
+          test -s apk/app-debug.apk
+          TAG="v${VERSION}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" \
+              --title ".txt password vault ${VERSION}" \
+              --latest \
+              --notes "Installable .txt password vault release ${VERSION}. This build uses the repository debug key and test credentials only." \
+              --target "${{ github.sha }}"
+            gh release upload "$TAG" apk/app-debug.apk --clobber
+          else
+            gh release create "$TAG" apk/app-debug.apk \
+              --target "${{ github.sha }}" \
+              --title ".txt password vault ${VERSION}" \
+              --notes "Installable .txt password vault release ${VERSION}. This build uses the repository debug key and test credentials only."
+          fi
