@@ -118,6 +118,7 @@ final class NativeUi {
                 primary ? color(context, dark, "#2563EB", "#2563EB")
                         : blueBorder(context, dark), 1));
         view.setPadding(dp(context, 18), dp(context, 10), dp(context, 18), dp(context, 10));
+        view.setMinWidth(0);
         view.setMinHeight(dp(context, 44));
         view.setElevation(primary ? dp(context, 3) : 0);
         return view;
@@ -134,6 +135,7 @@ final class NativeUi {
                 primary ? color(context, dark, "#2563EB", "#2563EB") : blueSurface(context, dark),
                 primary ? color(context, dark, "#2563EB", "#2563EB") : blueBorder(context, dark), 1));
         view.setPadding(dp(context, 10), dp(context, 6), dp(context, 10), dp(context, 6));
+        view.setMinWidth(0);
         view.setMinHeight(dp(context, 36));
         return view;
     }

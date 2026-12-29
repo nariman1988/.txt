@@ -8,6 +8,7 @@ import android.os.Looper;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewPropertyAnimator;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -22,6 +23,7 @@ final class LoadingScreen extends FrameLayout {
     private final boolean dark;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final List<ObjectAnimator> dotAnimators = new ArrayList<>();
+    private ViewPropertyAnimator progressAnimator;
     private boolean cancelled;
     private boolean finished;
 
@@ -78,8 +80,9 @@ final class LoadingScreen extends FrameLayout {
         track.addView(bar);
         bar.setPivotX(0);
         bar.setScaleX(0);
-        bar.animate().scaleX(1f).setDuration(1600)
-                .setInterpolator(new DecelerateInterpolator()).start();
+        progressAnimator = bar.animate().scaleX(1f).setDuration(1600)
+                .setInterpolator(new DecelerateInterpolator());
+        progressAnimator.start();
         content.addView(track, new LinearLayout.LayoutParams(
                 trackWidth, NativeUi.dp(context, 6)));
 
@@ -135,6 +138,7 @@ final class LoadingScreen extends FrameLayout {
         handler.removeCallbacksAndMessages(null);
         for (ObjectAnimator animator : dotAnimators) animator.cancel();
         dotAnimators.clear();
+        if (progressAnimator != null) progressAnimator.cancel();
         animate().cancel();
     }
 }
