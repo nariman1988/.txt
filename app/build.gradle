@@ -38,8 +38,8 @@ dependencies {
     implementation 'androidx.webkit:webkit:1.11.0'
 }
 
-// Package only the four web source files. Generated assets stay in app/build,
-// so no vault data or build output is added to the source repository.
+// Package the web sources and local ZIP runtime. Generated assets stay in
+// app/build, so no vault data or build output is added to the source repository.
 tasks.register('syncWebAssets', Sync) {
     from(
         rootProject.file('index.html'),
@@ -48,6 +48,9 @@ tasks.register('syncWebAssets', Sync) {
         rootProject.file('styles.css')
     )
     into(layout.buildDirectory.dir('generated/assets/www'))
+    from(rootProject.file('vendor')) {
+        into 'vendor'
+    }
 }
 
 tasks.named('preBuild') {
