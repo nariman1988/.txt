@@ -4,7 +4,20 @@
         <item name="colorPrimary">#2563EB</item>
         <item name="colorPrimaryDark">#1D4ED8</item>
         <item name="colorAccent">#2563EB</item>
+        <item name="alertDialogTheme">@style/Theme.Txt.Dialog</item>
         <item name="android:windowBackground">@color/window_background</item>
         <item name="android:forceDarkAllowed">false</item>
+    </style>
+
+    <style name="Theme.Txt.Dialog" parent="Theme.AppCompat.DayNight.Dialog">
+        <item name="colorAccent">#2563EB</item>
+        <item name="android:windowBackground">@color/window_background</item>
+        <item name="android:colorBackground">@color/window_background</item>
+        <item name="android:windowAnimationStyle">@style/DialogAnimation</item>
+    </style>
+
+    <style name="DialogAnimation">
+        <item name="android:windowEnterAnimation">@anim/dialog_enter</item>
+        <item name="android:windowExitAnimation">@anim/dialog_exit</item>
     </style>
 </resources>
