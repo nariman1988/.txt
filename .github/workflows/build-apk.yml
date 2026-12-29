@@ -55,10 +55,12 @@ jobs:
 
       - name: Verify debug APK signing
         run: |
-          apksigner verify --print-certs app/build/outputs/apk/debug/app-debug.apk > /tmp/txt-apk-signing.txt
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          test -n "$SDK_ROOT"
+          "$SDK_ROOT/build-tools/35.0.0/apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk > /tmp/txt-apk-signing.txt
           cat /tmp/txt-apk-signing.txt
           tr -d ':' < /tmp/txt-apk-signing.txt | grep -qi '1618CD7B4BF18F4A28193780568084D0B7115D4053FE928B0583BF70959677FF'
-          keytool -list -keystore app/debug.keystore -storepass android
+          "${JAVA_HOME:+$JAVA_HOME/bin/}keytool" -list -keystore app/debug.keystore -storepass android
 
       - name: Verify packaged web assets
         run: |
