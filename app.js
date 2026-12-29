@@ -14,6 +14,7 @@ var textDecoder = new TextDecoder();
 
 var entries = [];
 var editingId = null;
+var detailEntryId = null;
 var visiblePasswords = new Set();
 var vaultUnlocked = false;
 var vaultMode = 'encrypted';
@@ -549,6 +550,10 @@ function handlePageShow(event) {
 function lockVault() {
   if (typeof resetVaultFeatures === 'function') resetVaultFeatures();
   closeModal();
+  detailEntryId = null;
+  byId('entryDetailTab').classList.add('hidden');
+  byId('vaultMain').classList.remove('hidden');
+  byId('detailContent').innerHTML = '';
   if (!vaultUnlocked) {
     if (vaultMode === 'plain') showPlainUnlockScreen();
     else showUnlockScreen();
@@ -753,6 +758,18 @@ function strength(pw) {
   return levels[Math.min(score, 4)];
 }
 
+function entryFieldsHtml(entry, includeCopy = false) {
+  if (!entry.fields.length) {
+    return `<span class="detail-row"><span class="detail-label">Details</span><span class="detail-value empty">No additional fields</span></span>`;
+  }
+  return entry.fields.map(field => `
+    <span class="detail-row">
+      <span class="detail-label">${escapeHtml(field.label)}</span>
+      <span class="detail-value">${escapeHtml(field.value)}</span>
+      ${includeCopy ? `<button class="copy-btn" type="button" onclick="event.stopPropagation();copyText('${escapeJs(field.value)}')" title="Copy">${icon('copy')} Copy</button>` : ''}
+    </span>`).join('');
+}
+
 function render() {
   if (!vaultUnlocked) return;
   const query = byId('searchInput').value.trim().toLowerCase();
@@ -761,7 +778,7 @@ function render() {
   const filtered = entries.filter(entry => {
     if (!query) return true;
     const haystack = (
-      entry.site + ' ' + entry.accountLabel + ' ' + entry.url + ' ' + entry.password + ' ' +
+      entry.site + ' ' + entry.accountLabel + ' ' + entry.url + ' ' + entry.password + ' ' + entry.notes + ' ' +
       entry.fields.map(field => field.label + ' ' + field.value).join(' ')
     ).toLowerCase();
     return haystack.includes(query);
@@ -789,18 +806,12 @@ function render() {
     const displayPassword = isVisible ? entry.password : '•'.repeat(Math.min(entry.password.length, 14));
     const initial = (entry.site || '?').trim().charAt(0).toUpperCase();
     const date = new Date(entry.updated).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-    const fieldsHtml = entry.fields.length ? entry.fields.map(field => `
-      <div class="detail-row">
-        <span class="detail-label">${escapeHtml(field.label)}</span>
-        <span class="detail-value">${escapeHtml(field.value)}</span>
-        <button class="copy-btn" type="button" onclick="copyText('${escapeJs(field.value)}')" title="Copy">${icon('copy')} Copy</button>
-      </div>`).join('')
-      : `<div class="detail-row"><span class="detail-label">Note</span><span class="detail-value" style="color:var(--muted)">No extra fields</span></div>`;
+    const fieldsHtml = entryFieldsHtml(entry);
 
     return `
     <article class="card" style="animation-delay:${index * 60}ms">
       <div class="card-head">
-        <div class="avatar">${escapeHtml(initial)}</div>
+        <button class="avatar avatar-trigger" type="button" onclick="openEntryDetails('${escapeJs(entry.id)}')" aria-label="Open details for ${escapeHtml(entry.site)}" title="Open full details">${escapeHtml(initial)}</button>
         <div class="card-title">
           <h3>${escapeHtml(entry.site)}</h3>
           <span>${escapeHtml(entry.url)}</span>
@@ -812,9 +823,11 @@ function render() {
       </div>
 
       <div class="card-body">
-        <div class="details-list">${fieldsHtml}</div>
+        <button class="details-list details-trigger" type="button" onclick="openEntryDetails('${escapeJs(entry.id)}')" aria-label="Open labels and notes for ${escapeHtml(entry.site)}">
+          <span class="details-preview-head"><span>Labels &amp; details</span><span>Open tab →</span></span>
+          ${fieldsHtml}
+        </button>
         <div class="password-side">
-          ${entry.accountLabel ? `<div class="account-label">${escapeHtml(entry.accountLabel)}</div>` : ''}
           <div class="ps-label">Password</div>
           <div class="ps-value-row"><span class="ps-value">${escapeHtml(displayPassword)}</span></div>
           <div class="ps-actions">
@@ -825,13 +838,97 @@ function render() {
       </div>
 
       <div class="card-foot">
-        <span><span class="strength-dot" style="background:${passwordStrength.color}"></span>${passwordStrength.label} password</span>
-        <span>•</span>
-        <span>Updated ${date}</span>
-        ${entry.notes ? `<span>•</span><span class="notes-line">${escapeHtml(entry.notes)}</span>` : ''}
+        <div class="card-meta">
+          <span><span class="strength-dot" style="background:${passwordStrength.color}"></span>${passwordStrength.label} password</span>
+          <span>•</span>
+          <span>Updated ${date}</span>
+        </div>
+        ${entry.accountLabel ? `<div class="account-label card-account-label">${escapeHtml(entry.accountLabel)}</div>` : ''}
       </div>
     </article>`;
   }).join('');
+}
+
+function openEntryDetails(id) {
+  if (!vaultUnlocked) return;
+  const entry = entries.find(item => item.id === id);
+  if (!entry) return;
+  detailEntryId = id;
+  byId('vaultMain').classList.add('hidden');
+  byId('entryDetailTab').classList.remove('hidden');
+  renderEntryDetails();
+  window.scrollTo(0, 0);
+}
+
+function closeEntryDetails() {
+  const wasOpen = Boolean(detailEntryId) || !byId('entryDetailTab').classList.contains('hidden');
+  detailEntryId = null;
+  byId('entryDetailTab').classList.add('hidden');
+  byId('vaultMain').classList.remove('hidden');
+  byId('detailContent').innerHTML = '';
+  if (wasOpen) {
+    render();
+    window.scrollTo(0, 0);
+  }
+}
+
+function renderEntryDetails() {
+  const entry = entries.find(item => item.id === detailEntryId);
+  if (!entry) {
+    closeEntryDetails();
+    return;
+  }
+  const isVisible = visiblePasswords.has(entry.id);
+  const displayPassword = isVisible ? entry.password : '•'.repeat(Math.min(entry.password.length, 14));
+  const initial = (entry.site || '?').trim().charAt(0).toUpperCase();
+  const passwordStrength = strength(entry.password);
+  const date = new Date(entry.updated).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  byId('detailTitle').textContent = entry.site;
+  byId('detailEditBtn').disabled = false;
+  byId('detailContent').innerHTML = `
+    <div class="detail-hero">
+      <div class="avatar">${escapeHtml(initial)}</div>
+      <div><span class="detail-eyebrow">Saved password</span><h2>${escapeHtml(entry.site)}</h2><p>${escapeHtml(entry.url || 'No URL saved')}</p></div>
+    </div>
+    <div class="detail-section-grid">
+      <section class="detail-panel"><h3>Account label</h3><p class="detail-panel-value ${entry.accountLabel ? '' : 'empty'}">${escapeHtml(entry.accountLabel || 'No account label saved')}</p></section>
+      <section class="detail-panel"><h3>Website / URL</h3><p class="detail-panel-value ${entry.url ? '' : 'empty'}">${escapeHtml(entry.url || 'No URL saved')}</p></section>
+    </div>
+    <section class="detail-panel detail-password-panel">
+      <h3>Password <span class="strength-dot" style="background:${passwordStrength.color}"></span> ${passwordStrength.label}</h3>
+      <div class="ps-value-row"><span class="ps-value">${escapeHtml(displayPassword)}</span></div>
+      <div class="ps-actions">
+        <button class="ps-btn eye" type="button" onclick="togglePw('${escapeJs(entry.id)}')">${isVisible ? icon('eyeOff') + ' Hide' : icon('eye') + ' Show'}</button>
+        <button class="ps-btn copy" type="button" onclick="copyText('${escapeJs(entry.password)}')">${icon('copy')} Copy</button>
+      </div>
+    </section>
+    <section class="detail-panel"><h3>Labels &amp; other details</h3><div class="details-list detail-full-fields">${entryFieldsHtml(entry, true)}</div></section>
+    <section class="detail-panel detail-notes-panel"><h3>Notes</h3><p class="detail-notes ${entry.notes ? '' : 'empty'}">${entry.notes ? escapeHtml(entry.notes).replace(/\n/g, '<br>') : 'No notes saved'}</p></section>
+    <div class="detail-meta">Updated ${date}</div>`;
+}
+
+function handleAndroidBack() {
+  if (!byId('modalOverlay').classList.contains('hidden')) {
+    closeModal();
+    return true;
+  }
+  if (typeof closeSidebar === 'function' && !byId('sidebar').classList.contains('hidden')) {
+    closeSidebar();
+    return true;
+  }
+  if (detailEntryId) {
+    closeEntryDetails();
+    return true;
+  }
+  if (!byId('lockScreen').classList.contains('hidden') && (authMode === 'setup' || authMode === 'unlock')) {
+    backFromLock();
+    return true;
+  }
+  if (vaultUnlocked) {
+    lockVault();
+    return true;
+  }
+  return false;
 }
 
 function escapeHtml(value) {
@@ -867,6 +964,7 @@ function togglePw(id) {
   if (visiblePasswords.has(id)) visiblePasswords.delete(id);
   else visiblePasswords.add(id);
   render();
+  if (detailEntryId === id) renderEntryDetails();
 }
 
 function copyText(text) {
@@ -896,6 +994,7 @@ async function deleteEntry(id) {
   try {
     await save();
     render();
+    if (detailEntryId) renderEntryDetails();
     showToast('Deleted');
   } catch (error) {
     entries = previousEntries;
@@ -906,6 +1005,7 @@ async function deleteEntry(id) {
 // MODAL
 function openAdd() {
   if (!vaultUnlocked) return;
+  if (detailEntryId) closeEntryDetails();
   editingId = null;
   byId('modalTitle').textContent = 'New Password';
   byId('saveBtn').textContent = 'Save Password';
@@ -982,15 +1082,17 @@ async function saveEntry() {
     updated: Date.now()
   };
   const previousEntries = entries;
+  const savedEditId = editingId;
 
-  if (editingId) entries = entries.map(entry => entry.id === editingId ? { ...entry, ...data } : entry);
+  if (savedEditId) entries = entries.map(entry => entry.id === savedEditId ? { ...entry, ...data } : entry);
   else entries.unshift({ id: Date.now().toString(), ...data });
 
   try {
     await save();
     closeModal();
     render();
-    showToast(editingId ? 'Password updated' : 'Password saved');
+    if (detailEntryId) renderEntryDetails();
+    showToast(savedEditId ? 'Password updated' : 'Password saved');
     editingId = null;
   } catch (error) {
     entries = previousEntries;
@@ -1022,11 +1124,19 @@ function updateStrength() {
 byId('addBtnTop').addEventListener('click', openAdd);
 var searchInput = byId('searchInput');
 var clearSearchBtn = byId('clearSearchBtn');
-searchInput.addEventListener('input', render);
+searchInput.addEventListener('input', () => {
+  if (detailEntryId) closeEntryDetails();
+  else render();
+});
 clearSearchBtn.addEventListener('click', () => {
   searchInput.value = '';
-  render();
+  if (detailEntryId) closeEntryDetails();
+  else render();
   searchInput.focus();
+});
+byId('detailBackBtn').addEventListener('click', closeEntryDetails);
+byId('detailEditBtn').addEventListener('click', () => {
+  if (detailEntryId) openEdit(detailEntryId);
 });
 byId('fPassword').addEventListener('input', updateStrength);
 byId('eyeBtnForm').addEventListener('click', () => {
@@ -1039,7 +1149,8 @@ byId('modalOverlay').addEventListener('click', event => {
 });
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape') {
-    if (!byId('lockScreen').classList.contains('hidden') && authMode === 'unlock') backFromLock();
+    if (detailEntryId) closeEntryDetails();
+    else if (!byId('lockScreen').classList.contains('hidden') && authMode === 'unlock') backFromLock();
     else closeModal();
   }
   if (!vaultUnlocked) return;

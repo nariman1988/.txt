@@ -35,7 +35,10 @@ svg.icon.inline-icon{display:inline-block;width:16px;height:16px;min-width:16px;
 .loader-hint{font-size:12px;color:var(--muted2)}
 
 /* TOPBAR */
-.topbar{position:sticky;top:0;z-index:50;background:rgba(255,255,255,.92);backdrop-filter:blur(12px);border-bottom:1px solid var(--border)}
+:root{--safe-top:env(safe-area-inset-top,0px);--safe-bottom:env(safe-area-inset-bottom,0px)}
+.android-app{--safe-top:0px;--safe-bottom:0px}
+body{padding-bottom:var(--safe-bottom)}
+.topbar{position:sticky;top:0;z-index:50;padding-top:calc(8px + var(--safe-top));background:rgba(255,255,255,.92);backdrop-filter:blur(12px);border-bottom:1px solid var(--border)}
 .topbar-inner{max-width:1020px;margin:0 auto;padding:14px 20px;display:flex;align-items:center;gap:20px}
 .brand{display:flex;align-items:center;gap:12px;min-width:170px}
 .brand-text{display:flex;flex-direction:column;line-height:1.1}
@@ -109,7 +112,9 @@ svg.icon.inline-icon{display:inline-block;width:16px;height:16px;min-width:16px;
 .ps-btn.eye:hover{border-color:var(--blue);color:var(--blue)}
 .ps-btn.copy{background:var(--blue);color:#fff}
 .ps-btn.copy:hover{background:var(--blue-dark)}
-.card-foot{display:flex;align-items:center;gap:14px;margin-top:16px;padding-top:14px;border-top:1px solid #F1F5F9;font-size:12.5px;color:var(--muted)}
+.card-foot{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px;margin-top:16px;padding-top:14px;border-top:1px solid #F1F5F9;font-size:12.5px;color:var(--muted)}
+.card-meta{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.card-account-label{margin:0 0 0 auto;flex-shrink:0}
 .strength-dot{width:8px;height:8px;border-radius:50%;display:inline-block;margin-right:5px}
 .notes-line{font-style:italic}
 
@@ -251,4 +256,53 @@ svg.icon.inline-icon{display:inline-block;width:16px;height:16px;min-width:16px;
   .add-btn{padding:0 14px;font-size:13px}
   .modal-single{padding:20px}
   .export-text{font-size:16px}
+}
+
+/* FULL DETAILS TAB */
+.entry-detail-tab{max-width:900px;min-height:60vh}
+.detail-tab-head{display:flex;align-items:center;gap:16px;margin-bottom:24px}
+.detail-tab-title{flex:1;min-width:0}
+.detail-tab-title>span{display:block;color:var(--blue);font-size:11px;font-weight:800;letter-spacing:.09em;text-transform:uppercase;margin-bottom:4px}
+.detail-tab-title h1{font-size:28px;letter-spacing:-.7px;overflow-wrap:anywhere}
+.detail-content{display:flex;flex-direction:column;gap:16px}
+.detail-hero{display:flex;align-items:center;gap:16px;padding:20px;background:var(--blue-50);border:1.5px solid var(--border-blue);border-radius:20px}
+.detail-hero .avatar{width:58px;height:58px;border-radius:16px;font-size:25px}
+.detail-eyebrow{display:block;color:var(--blue);font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;margin-bottom:4px}
+.detail-hero h2{font-size:23px;letter-spacing:-.4px;overflow-wrap:anywhere}
+.detail-hero p{color:var(--muted);font-size:14px;margin-top:5px;overflow-wrap:anywhere}
+.detail-section-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.detail-panel{background:#fff;border:1.5px solid var(--border-blue);border-radius:18px;padding:20px;box-shadow:var(--card-shadow)}
+.detail-panel h3{color:var(--muted);font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;margin-bottom:12px}
+.detail-panel-value{font-size:16px;font-weight:600;line-height:1.5;overflow-wrap:anywhere}
+.detail-panel-value.empty{color:var(--muted2);font-weight:500}
+.detail-password-panel{background:var(--blue-50)}
+.detail-password-panel .ps-value{font-size:18px}
+.detail-full-fields{display:flex;flex-direction:column}
+.detail-full-fields .detail-row{padding:12px 0}
+.detail-notes-panel{background:#FFFBEB;border-color:#FDE68A}
+.detail-notes-panel h3{color:#92400E}
+.detail-notes{color:var(--text);font-size:15px;line-height:1.7;overflow-wrap:anywhere;white-space:normal}
+.detail-notes.empty,.detail-value.empty{color:var(--muted2);font-weight:500}
+.detail-meta{text-align:center;color:var(--muted2);font-size:12.5px;padding:4px 0 12px}
+.details-trigger{width:100%;text-align:left;background:none;border:0;padding:0;color:inherit;cursor:pointer;border-radius:10px}
+.details-trigger:hover .detail-value,.details-trigger:focus-visible .detail-value{color:var(--blue)}
+.details-trigger:focus-visible,.avatar-trigger:focus-visible{outline:3px solid rgba(37,99,235,.25);outline-offset:3px}
+.details-preview-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px;color:var(--blue);font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase}
+.details-preview-head span:last-child{color:var(--muted2);font-size:10px;letter-spacing:0;text-transform:none;white-space:nowrap}
+.avatar-trigger{cursor:pointer;transition:transform .15s,box-shadow .15s}
+.avatar-trigger:hover{transform:translateY(-2px);box-shadow:0 6px 16px rgba(37,99,235,.22)}
+
+/* Keep fixed screens clear of notches and home indicators in browser mode.
+   Android sets .android-app and handles these insets natively instead. */
+.locked-home,.lock-screen,.overlay,.sidebar{padding-top:calc(20px + var(--safe-top));padding-bottom:calc(20px + var(--safe-bottom))}
+.lock-back{top:calc(24px + var(--safe-top))}
+.toast{bottom:calc(24px + var(--safe-bottom))}
+
+@media(max-width:600px){
+  .detail-tab-head{flex-wrap:wrap;gap:12px}
+  .detail-tab-title{order:3;flex-basis:100%}
+  .detail-tab-title h1{font-size:24px}
+  .detail-section-grid{grid-template-columns:1fr}
+  .detail-hero{align-items:flex-start}
+  .detail-panel{padding:17px}
 }
