@@ -36,6 +36,10 @@ function makeLocalTextUrl(content) {
   return 'data:text/plain;charset=utf-8,' + encodeURIComponent(content);
 }
 
+function hasNativeFileBridge() {
+  return Boolean(window.AndroidVault && typeof window.AndroidVault.saveTextFile === 'function');
+}
+
 function resetExportResult() {
   if (currentExport && currentExport.url && typeof URL.revokeObjectURL === 'function') {
     URL.revokeObjectURL(currentExport.url);
@@ -505,12 +509,18 @@ async function exportVault() {
     prepareExportDownload(content, filename);
     byId('exportOutput').value = content;
     byId('exportOutputWrap').classList.remove('hidden');
-    try {
-      downloadExport(content, filename);
-    } catch (downloadError) {
-      // The visible text is a preview-safe fallback when downloads are blocked.
+    if (hasNativeFileBridge()) {
+      // Android's Download file button opens the local Save File picker.
+      // Do not launch a second, automatic WebView download here.
+      showToast('Export ready — tap Download file to save it locally');
+    } else {
+      try {
+        downloadExport(content, filename);
+      } catch (downloadError) {
+        // The visible text is a preview-safe fallback when downloads are blocked.
+      }
+      showToast('Export ready — download it or copy the text');
     }
-    showToast('Export ready — download it or copy the text');
   } catch (error) {
     showFeatureError('exportError', 'Could not create the export. Please try again.');
   } finally {
@@ -565,6 +575,17 @@ async function downloadCurrentExport(event) {
     if (event) event.preventDefault();
     showToast('Create an export first, or copy the text instead');
     return;
+  }
+
+  if (hasNativeFileBridge()) {
+    if (event) event.preventDefault();
+    try {
+      window.AndroidVault.saveTextFile(currentExport.filename, currentExport.content);
+      return;
+    } catch (error) {
+      showToast('File picker unavailable — use Copy text');
+      return;
+    }
   }
 
   const downloadLink = byId('exportDownloadBtn');
