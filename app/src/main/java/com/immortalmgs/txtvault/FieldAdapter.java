@@ -1,8 +1,10 @@
 package com.immortalmgs.txtvault;
 
 import android.content.Context;
+import android.graphics.Color;
 import android.text.Editable;
 import android.text.TextWatcher;
+import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.EditText;
@@ -14,7 +16,7 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import java.util.List;
 
-/** Native custom-field rows for details and the add/edit form. */
+/** Native custom-field rows for cards, details, and the add/edit form. */
 public final class FieldAdapter extends RecyclerView.Adapter<FieldAdapter.Holder> {
     public interface Listener {
         void copy(String value, String label);
@@ -62,11 +64,15 @@ public final class FieldAdapter extends RecyclerView.Adapter<FieldAdapter.Holder
         row.setLayoutParams(new RecyclerView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         RecyclerView.LayoutParams params = (RecyclerView.LayoutParams) row.getLayoutParams();
-        params.setMargins(0, 0, 0, NativeUi.dp(context, 8));
-        NativeUi.padding(context, row, 12, 10);
-        row.setBackground(NativeUi.box(context, 12,
-                NativeUi.color(context, dark, "#F8FAFC", "#0F172A"),
-                NativeUi.color(context, dark, "#E2E8F0", "#334155"), 1));
+        if (editing) {
+            params.setMargins(0, 0, 0, NativeUi.dp(context, 8));
+            NativeUi.padding(context, row, 12, 10);
+            row.setBackground(NativeUi.box(context, 12, NativeUi.blueSurface(context, dark),
+                    NativeUi.blueBorder(context, dark), 1));
+        } else {
+            NativeUi.padding(context, row, 0, 7);
+            row.setBackgroundColor(Color.TRANSPARENT);
+        }
         return new Holder(row);
     }
 
@@ -75,35 +81,38 @@ public final class FieldAdapter extends RecyclerView.Adapter<FieldAdapter.Holder
         VaultEntry.Field field = fields.get(position);
         Context context = holder.row.getContext();
         holder.row.removeAllViews();
-        int primary = NativeUi.color(context, dark, "#0F172A", "#E2E8F0");
-        int blue = NativeUi.color(context, dark, "#2563EB", "#60A5FA");
 
         if (!editing) {
             LinearLayout head = NativeUi.row(context);
-            TextView label = NativeUi.text(context, field.label, 12, blue);
-            label.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-            head.addView(label, new LinearLayout.LayoutParams(0,
+            TextView label = NativeUi.pill(context, field.label, dark);
+            head.addView(label);
+            head.addView(new View(context), new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-            Button copy = NativeUi.button(context, "Copy", false, dark);
+            Button copy = NativeUi.smallButton(context, "Copy", false, dark);
             copy.setOnClickListener(view -> listener.copy(field.value, field.label));
             head.addView(copy);
             holder.row.addView(head);
-            // The value has its own full-width line instead of being squeezed
-            // between the label and Copy button.
-            holder.row.addView(NativeUi.text(context, field.value, 16, primary));
+            TextView value = NativeUi.text(context, field.value, 15, NativeUi.primaryText(context, dark));
+            holder.row.addView(value);
+            View divider = new View(context);
+            divider.setBackgroundColor(NativeUi.border(context, dark));
+            holder.row.addView(divider, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 1));
             return;
         }
 
         LinearLayout head = NativeUi.row(context);
-        TextView grip = NativeUi.text(context, "↕ Hold", 12,
-                NativeUi.color(context, dark, "#94A3B8", "#8291A7"));
-        head.addView(grip);
-        Button remove = NativeUi.button(context, "Remove", false, dark);
+        TextView grip = NativeUi.text(context, "↕ Hold", 12, NativeUi.subtleText(context, dark));
+        head.addView(grip, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        Button remove = NativeUi.smallButton(context, "Remove", false, dark);
+        remove.setTextColor(Color.parseColor(dark ? "#F87171" : "#DC2626"));
         remove.setOnClickListener(view -> removeField(holder.getBindingAdapterPosition()));
         head.addView(remove);
         holder.row.addView(head);
 
         EditText label = NativeUi.input(context, "Label", dark, false);
+        label.setTextSize(14);
         label.setText(field.label);
         label.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) {}
@@ -112,9 +121,8 @@ public final class FieldAdapter extends RecyclerView.Adapter<FieldAdapter.Holder
             }
             @Override public void afterTextChanged(Editable text) {}
         });
-        holder.row.addView(label);
-
         EditText value = NativeUi.input(context, "Value", dark, false);
+        value.setTextSize(14);
         value.setText(field.value);
         value.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) {}
@@ -124,7 +132,20 @@ public final class FieldAdapter extends RecyclerView.Adapter<FieldAdapter.Holder
             }
             @Override public void afterTextChanged(Editable text) {}
         });
-        holder.row.addView(value);
+
+        boolean wide = context.getResources().getDisplayMetrics().widthPixels >= NativeUi.dp(context, 600);
+        if (wide) {
+            LinearLayout inputs = NativeUi.row(context);
+            inputs.addView(label, new LinearLayout.LayoutParams(NativeUi.dp(context, 120),
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+            inputs.addView(value, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            holder.row.addView(inputs);
+        } else {
+            holder.row.addView(label);
+            holder.row.addView(NativeUi.space(context, 8));
+            holder.row.addView(value);
+        }
     }
 
     @Override

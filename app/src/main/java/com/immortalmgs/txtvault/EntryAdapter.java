@@ -2,6 +2,9 @@ package com.immortalmgs.txtvault;
 
 import android.content.Context;
 import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+import android.text.TextUtils;
+import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -11,11 +14,14 @@ import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
-/** Native password-card list with card and per-entry label reordering. */
+/** Native password cards using the original white-and-blue visual language. */
 public final class EntryAdapter extends RecyclerView.Adapter<EntryAdapter.Holder> {
     public interface Listener {
         void open(VaultEntry entry);
@@ -56,11 +62,11 @@ public final class EntryAdapter extends RecyclerView.Adapter<EntryAdapter.Holder
         card.setLayoutParams(new RecyclerView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         RecyclerView.LayoutParams params = (RecyclerView.LayoutParams) card.getLayoutParams();
-        params.setMargins(NativeUi.dp(context, 2), 0, NativeUi.dp(context, 2), NativeUi.dp(context, 12));
-        NativeUi.padding(context, card, 18, 16);
-        card.setBackground(NativeUi.box(context, 20,
-                NativeUi.color(context, dark, "#FFFFFF", "#111C33"),
-                NativeUi.color(context, dark, "#BFDBFE", "#294466"), 1));
+        params.setMargins(NativeUi.dp(context, 2), 0, NativeUi.dp(context, 2), NativeUi.dp(context, 16));
+        NativeUi.padding(context, card, 18, 18);
+        card.setBackground(NativeUi.box(context, 22, NativeUi.cardBackground(context, dark),
+                NativeUi.blueBorder(context, dark), 1));
+        card.setElevation(NativeUi.dp(context, 2));
         return new Holder(card);
     }
 
@@ -69,48 +75,78 @@ public final class EntryAdapter extends RecyclerView.Adapter<EntryAdapter.Holder
         VaultEntry entry = items.get(position);
         Context context = holder.card.getContext();
         holder.card.removeAllViews();
-        int primary = NativeUi.color(context, dark, "#0F172A", "#E2E8F0");
-        int muted = NativeUi.color(context, dark, "#64748B", "#94A3B8");
-        int blue = NativeUi.color(context, dark, "#2563EB", "#60A5FA");
 
-        TextView grip = NativeUi.text(context, "↕  Hold to reorder card", 12, muted);
-        grip.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        LinearLayout head = NativeUi.row(context);
+        TextView grip = NativeUi.text(context, "↕", 18, NativeUi.subtleText(context, dark));
+        grip.setGravity(android.view.Gravity.CENTER);
         grip.setLongClickable(true);
         grip.setOnLongClickListener(view -> {
             listener.drag(holder);
             return true;
         });
-        holder.card.addView(grip, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        head.addView(grip, new LinearLayout.LayoutParams(NativeUi.dp(context, 32), NativeUi.dp(context, 44)));
 
-        TextView site = NativeUi.text(context, entry.site, 20, primary);
+        String initial = entry.site == null || entry.site.trim().length() == 0
+                ? "?" : entry.site.trim().substring(0, 1).toUpperCase(Locale.US);
+        TextView avatar = NativeUi.text(context, initial, 20, Color.WHITE);
+        avatar.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        avatar.setGravity(android.view.Gravity.CENTER);
+        GradientDrawable avatarBackground = NativeUi.box(context, 14,
+                NativeUi.blue(context, dark), NativeUi.blue(context, dark), 0);
+        avatarBackground.setOrientation(GradientDrawable.Orientation.TOP_BOTTOM);
+        avatarBackground.setColors(new int[]{NativeUi.color(context, dark, "#2563EB", "#2563EB"),
+                NativeUi.color(context, dark, "#60A5FA", "#1D4ED8")});
+        avatar.setBackground(avatarBackground);
+        avatar.setElevation(NativeUi.dp(context, 2));
+        avatar.setOnClickListener(view -> listener.open(entry));
+        head.addView(avatar, new LinearLayout.LayoutParams(NativeUi.dp(context, 46), NativeUi.dp(context, 46)));
+
+        LinearLayout titleGroup = NativeUi.column(context);
+        TextView site = NativeUi.text(context, entry.site, 18, NativeUi.primaryText(context, dark));
         site.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        holder.card.addView(site);
-        if (entry.url.length() > 0) holder.card.addView(NativeUi.text(context, entry.url, 13, muted));
+        site.setMaxLines(1);
+        site.setEllipsize(TextUtils.TruncateAt.END);
+        titleGroup.addView(site);
+        if (entry.url.length() > 0) {
+            TextView url = NativeUi.text(context, entry.url, 13, NativeUi.mutedText(context, dark));
+            url.setMaxLines(1);
+            url.setEllipsize(TextUtils.TruncateAt.END);
+            titleGroup.addView(url);
+        }
+        head.addView(titleGroup, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
 
-        LinearLayout passwordBox = NativeUi.column(context);
-        NativeUi.padding(context, passwordBox, 12, 10);
-        passwordBox.setBackground(NativeUi.box(context, 14,
-                NativeUi.color(context, dark, "#EFF6FF", "#111C33"),
-                NativeUi.color(context, dark, "#BFDBFE", "#294466"), 1));
-        passwordBox.addView(NativeUi.text(context, "PASSWORD", 11, muted));
-        boolean visible = visiblePasswords.contains(entry.id);
-        String displayed = visible ? entry.password : repeatDots(entry.password.length());
-        TextView password = NativeUi.text(context, displayed, 16, primary);
-        password.setTypeface(android.graphics.Typeface.MONOSPACE);
-        passwordBox.addView(password);
-        LinearLayout passwordActions = NativeUi.row(context);
-        Button show = NativeUi.button(context, visible ? "Hide" : "Show", false, dark);
-        show.setOnClickListener(view -> listener.togglePassword(entry));
-        Button copy = NativeUi.button(context, "Copy", true, dark);
-        copy.setOnClickListener(view -> listener.copy(entry.password, entry.site + " password"));
-        passwordActions.addView(show);
-        passwordActions.addView(copy);
-        passwordBox.addView(passwordActions);
-        holder.card.addView(passwordBox);
+        LinearLayout actions = NativeUi.row(context);
+        Button edit = NativeUi.smallButton(context, "Edit", false, dark);
+        edit.setOnClickListener(view -> listener.edit(entry));
+        actions.addView(edit);
+        Button delete = NativeUi.smallButton(context, "Delete", false, dark);
+        delete.setTextColor(Color.parseColor(dark ? "#F87171" : "#DC2626"));
+        delete.setOnClickListener(view -> listener.delete(entry));
+        actions.addView(delete);
+        head.addView(actions);
+        holder.card.addView(head);
+        holder.card.addView(NativeUi.space(context, 16));
 
-        if (!entry.fields.isEmpty()) {
-            holder.card.addView(NativeUi.text(context, "Labels & details — hold a label to rearrange", 12, blue));
+        boolean wide = context.getResources().getDisplayMetrics().widthPixels >= NativeUi.dp(context, 700);
+        LinearLayout body = wide ? NativeUi.row(context) : NativeUi.column(context);
+        LinearLayout details = NativeUi.column(context);
+        LinearLayout detailsHead = NativeUi.row(context);
+        TextView detailsTitle = NativeUi.text(context, "Labels & details", 11,
+                NativeUi.blue(context, dark));
+        detailsTitle.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        detailsHead.addView(detailsTitle, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        TextView openDetails = NativeUi.text(context, "Open tab →", 11,
+                NativeUi.subtleText(context, dark));
+        openDetails.setOnClickListener(view -> listener.open(entry));
+        detailsHead.addView(openDetails);
+        details.addView(detailsHead);
+
+        if (entry.fields.isEmpty()) {
+            details.addView(NativeUi.text(context, "No additional fields", 14,
+                    NativeUi.subtleText(context, dark)));
+        } else {
             RecyclerView fieldList = new RecyclerView(context);
             fieldList.setLayoutManager(new LinearLayoutManager(context));
             fieldList.setNestedScrollingEnabled(false);
@@ -136,23 +172,71 @@ public final class EntryAdapter extends RecyclerView.Adapter<EntryAdapter.Holder
                     }
                 }
             });
-            holder.card.addView(fieldList, new LinearLayout.LayoutParams(
+            details.addView(fieldList, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
 
-        LinearLayout actions = NativeUi.row(context);
-        Button open = NativeUi.button(context, "Details", false, dark);
-        open.setOnClickListener(view -> listener.open(entry));
-        Button edit = NativeUi.button(context, "Edit", false, dark);
-        edit.setOnClickListener(view -> listener.edit(entry));
-        Button delete = NativeUi.button(context, "Delete", false, dark);
-        delete.setTextColor(Color.parseColor(dark ? "#F87171" : "#DC2626"));
-        delete.setOnClickListener(view -> listener.delete(entry));
-        actions.addView(open);
-        actions.addView(edit);
-        actions.addView(delete);
-        holder.card.addView(actions);
+        LinearLayout passwordBox = NativeUi.column(context);
+        NativeUi.padding(context, passwordBox, 16, 16);
+        passwordBox.setBackground(NativeUi.box(context, 16, NativeUi.blueSurface(context, dark),
+                NativeUi.blueBorder(context, dark), 1));
+        TextView passwordLabel = NativeUi.text(context, "PASSWORD", 11,
+                NativeUi.mutedText(context, dark));
+        passwordLabel.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        passwordBox.addView(passwordLabel);
+        boolean visible = visiblePasswords.contains(entry.id);
+        String displayed = visible ? entry.password : repeatDots(entry.password.length());
+        TextView password = NativeUi.text(context, displayed, 16, NativeUi.primaryText(context, dark));
+        password.setTypeface(android.graphics.Typeface.MONOSPACE);
+        passwordBox.addView(password);
+        LinearLayout passwordActions = NativeUi.row(context);
+        Button show = NativeUi.smallButton(context, visible ? "Hide" : "Show", false, dark);
+        show.setOnClickListener(view -> listener.togglePassword(entry));
+        passwordActions.addView(show);
+        Button copy = NativeUi.smallButton(context, "Copy", true, dark);
+        copy.setOnClickListener(view -> listener.copy(entry.password, entry.site + " password"));
+        passwordActions.addView(copy);
+        passwordBox.addView(passwordActions);
+
+        if (wide) {
+            body.addView(details, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            body.addView(passwordBox, new LinearLayout.LayoutParams(NativeUi.dp(context, 300),
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+        } else {
+            body.addView(details);
+            body.addView(NativeUi.space(context, 14));
+            body.addView(passwordBox);
+        }
+        holder.card.addView(body);
+
+        View divider = new View(context);
+        divider.setBackgroundColor(NativeUi.border(context, dark));
+        holder.card.addView(divider, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 1));
+        LinearLayout foot = NativeUi.row(context);
+        foot.setPadding(0, NativeUi.dp(context, 12), 0, 0);
+        LinearLayout meta = NativeUi.row(context);
+        TextView dot = NativeUi.text(context, "●", 12, strengthColor(context, entry.password));
+        meta.addView(dot);
+        String date = new SimpleDateFormat("d MMM yyyy", Locale.US).format(new Date(entry.updated));
+        TextView metaText = NativeUi.text(context, strengthLabel(entry.password)
+                + " password • Updated " + date, 12, NativeUi.mutedText(context, dark));
+        meta.addView(metaText, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        foot.addView(meta, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        if (entry.accountLabel.length() > 0) {
+            TextView account = NativeUi.pill(context, entry.accountLabel, dark);
+            foot.addView(account);
+        }
+        holder.card.addView(foot);
         holder.card.setOnClickListener(view -> listener.open(entry));
+
+        if (holder.card.getTag() == null) {
+            holder.card.setTag(Boolean.TRUE);
+            NativeUi.animateIn(holder.card, Math.min(position * 60L, 240L));
+        }
     }
 
     private static List<VaultEntry.Field> copyFields(List<VaultEntry.Field> source) {
@@ -166,6 +250,32 @@ public final class EntryAdapter extends RecyclerView.Adapter<EntryAdapter.Holder
         StringBuilder value = new StringBuilder();
         for (int index = 0; index < Math.min(length, 14); index++) value.append('•');
         return value.toString();
+    }
+
+    private static int strengthScore(String value) {
+        int score = 0;
+        if (value.length() >= 8) score++;
+        if (value.length() >= 12) score++;
+        if (value.matches(".*[A-Z].*") && value.matches(".*[a-z].*")) score++;
+        if (value.matches(".*[0-9].*")) score++;
+        if (value.matches(".*[^A-Za-z0-9].*")) score++;
+        return score;
+    }
+
+    private static String strengthLabel(String value) {
+        int score = strengthScore(value);
+        if (score <= 1) return "Weak";
+        if (score == 2) return "Fair";
+        if (score == 3) return "Good";
+        return "Strong";
+    }
+
+    private static int strengthColor(Context context, String value) {
+        int score = strengthScore(value);
+        if (score <= 1) return Color.parseColor("#DC2626");
+        if (score == 2) return Color.parseColor("#F59E0B");
+        if (score == 3) return Color.parseColor("#3B82F6");
+        return NativeUi.blue(context, false);
     }
 
     @Override
