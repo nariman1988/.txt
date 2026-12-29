@@ -1,0 +1,67 @@
+name: Build and deploy vault
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Validate and build static vault
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Validate app files
+        run: |
+          set -euo pipefail
+          for file in index.html app.js features.js styles.css; do
+            test -s "$file"
+          done
+          node --check app.js
+          node --check features.js
+          grep -q 'id="exportDownloadBtn"' index.html
+          grep -q 'id="importFile"' index.html
+
+      - name: Build static site
+        run: |
+          set -euo pipefail
+          rm -rf public
+          mkdir -p public
+          cp index.html app.js features.js styles.css public/
+          touch public/.nojekyll
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+
+  deploy:
+    name: Deploy to GitHub Pages
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Deploy static vault
+        id: deployment
+        uses: actions/deploy-pages@v4
