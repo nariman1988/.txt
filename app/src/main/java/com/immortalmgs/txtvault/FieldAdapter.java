@@ -89,6 +89,7 @@ public final class FieldAdapter extends RecyclerView.Adapter<FieldAdapter.Holder
             head.addView(new View(context), new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1));
             Button copy = NativeUi.smallButton(context, "Copy", false, dark);
+            NativeUi.setIcon(copy, R.drawable.ic_copy, NativeUi.blue(context, dark), 16);
             copy.setOnClickListener(view -> listener.copy(field.value, field.label));
             head.addView(copy);
             holder.row.addView(head);
@@ -105,7 +106,9 @@ public final class FieldAdapter extends RecyclerView.Adapter<FieldAdapter.Holder
         head.addView(grip, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         Button remove = NativeUi.smallButton(context, "Remove", false, dark);
-        remove.setTextColor(Color.parseColor(dark ? "#F87171" : "#DC2626"));
+        int removeColor = Color.parseColor(dark ? "#F87171" : "#DC2626");
+        remove.setTextColor(removeColor);
+        NativeUi.setIcon(remove, R.drawable.ic_delete, removeColor, 16);
         remove.setOnClickListener(view -> removeField(holder.getBindingAdapterPosition()));
         head.addView(remove);
         holder.row.addView(head);

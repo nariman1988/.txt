@@ -117,10 +117,13 @@ public final class EntryAdapter extends RecyclerView.Adapter<EntryAdapter.Holder
 
         LinearLayout actions = NativeUi.row(context);
         Button edit = NativeUi.smallButton(context, "Edit", false, dark);
+        NativeUi.setIcon(edit, R.drawable.ic_edit, NativeUi.blue(context, dark), 16);
         edit.setOnClickListener(view -> listener.edit(entry));
         actions.addView(edit);
         Button delete = NativeUi.smallButton(context, "Delete", false, dark);
-        delete.setTextColor(Color.parseColor(dark ? "#F87171" : "#DC2626"));
+        int deleteColor = Color.parseColor(dark ? "#F87171" : "#DC2626");
+        delete.setTextColor(deleteColor);
+        NativeUi.setIcon(delete, R.drawable.ic_delete, deleteColor, 16);
         delete.setOnClickListener(view -> listener.delete(entry));
         actions.addView(delete);
         boolean compact = context.getResources().getDisplayMetrics().widthPixels < NativeUi.dp(context, 600);
@@ -195,9 +198,11 @@ public final class EntryAdapter extends RecyclerView.Adapter<EntryAdapter.Holder
         passwordBox.addView(password);
         LinearLayout passwordActions = NativeUi.row(context);
         Button show = NativeUi.smallButton(context, visible ? "Hide" : "Show", false, dark);
+        NativeUi.setIcon(show, R.drawable.ic_eye, NativeUi.blue(context, dark), 16);
         show.setOnClickListener(view -> listener.togglePassword(entry));
         passwordActions.addView(show);
         Button copy = NativeUi.smallButton(context, "Copy", true, dark);
+        NativeUi.setIcon(copy, R.drawable.ic_copy, Color.WHITE, 16);
         copy.setOnClickListener(view -> listener.copy(entry.password, entry.site + " password"));
         passwordActions.addView(copy);
         passwordBox.addView(passwordActions);

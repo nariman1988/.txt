@@ -28,6 +28,11 @@ import android.widget.Toast;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.app.AppCompatDelegate;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.widget.NestedScrollView;
 import androidx.recyclerview.widget.ItemTouchHelper;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
@@ -116,10 +121,34 @@ public class MainActivity extends AppCompatActivity {
         root = new FrameLayout(this);
         root.setId(View.generateViewId());
         setContentView(root);
-        getWindow().setStatusBarColor(NativeUi.color(this, dark, "#FFFFFF", "#0F172A"));
+        configureWindowInsets();
         loadingScreen = new LoadingScreen(this, dark);
         setRoot(loadingScreen);
         loadingScreen.start(this::initializeVault);
+    }
+
+    private void configureWindowInsets() {
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        getWindow().setStatusBarColor(Color.TRANSPARENT);
+        getWindow().setNavigationBarColor(Color.TRANSPARENT);
+        root.setClipToPadding(true);
+        ViewCompat.setOnApplyWindowInsetsListener(root, (view, windowInsets) -> {
+            Insets bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars());
+            Insets cutout = windowInsets.getInsets(WindowInsetsCompat.Type.displayCutout());
+            Insets ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime());
+            int top = Math.max(bars.top, cutout.top) + NativeUi.dp(this, 8);
+            int bottom = Math.max(Math.max(bars.bottom, cutout.bottom), ime.bottom)
+                    + NativeUi.dp(this, 8);
+            int left = Math.max(bars.left, cutout.left);
+            int right = Math.max(bars.right, cutout.right);
+            view.setPadding(left, top, right, bottom);
+            return windowInsets;
+        });
+        WindowCompat.getInsetsController(getWindow(), root)
+                .setAppearanceLightStatusBars(!dark);
+        WindowCompat.getInsetsController(getWindow(), root)
+                .setAppearanceLightNavigationBars(!dark);
+        ViewCompat.requestApplyInsets(root);
     }
 
     private void initializeVault() {
@@ -161,6 +190,16 @@ public class MainActivity extends AppCompatActivity {
         scroll.setBackgroundColor(NativeUi.color(this, dark, "#FFFFFF", "#0F172A"));
         scroll.setClipToPadding(false);
         scroll.addView(content, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return scroll;
+    }
+
+    private NestedScrollView nestedScrollContainer(LinearLayout content) {
+        NestedScrollView scroll = new NestedScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setClipToPadding(false);
+        scroll.setBackgroundColor(NativeUi.color(this, dark, "#FFFFFF", "#0F172A"));
+        scroll.addView(content, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         return scroll;
     }
@@ -418,60 +457,68 @@ public class MainActivity extends AppCompatActivity {
             @Override public void afterTextChanged(Editable text) {}
         });
 
+        NativeUi.setIcon(search, R.drawable.ic_search, NativeUi.blue(this, dark), 20);
+        search.setCompoundDrawablePadding(NativeUi.dp(this, 10));
+        search.setMinHeight(NativeUi.dp(this, 48));
+
         LinearLayout topbar = NativeUi.column(this);
         topbar.setBackground(NativeUi.box(this, 0, NativeUi.cardBackground(this, dark),
                 NativeUi.border(this, dark), 1));
-        NativeUi.padding(this, topbar, 12, 8);
+        NativeUi.padding(this, topbar, 12, 10);
         LinearLayout top = NativeUi.row(this);
-        Button menu = NativeUi.smallButton(this, "☰", false, dark);
+        Button menu = NativeUi.smallButton(this, "", false, dark);
+        NativeUi.setIcon(menu, R.drawable.ic_menu, NativeUi.blue(this, dark), 22);
         menu.setContentDescription("Open sidebar");
         menu.setOnClickListener(view -> toggleSidebar());
-        top.addView(menu, new LinearLayout.LayoutParams(NativeUi.dp(this, 44), NativeUi.dp(this, 44)));
-        top.addView(new View(this), new LinearLayout.LayoutParams(NativeUi.dp(this, 8), 1));
+        top.addView(menu, new LinearLayout.LayoutParams(NativeUi.dp(this, 48), NativeUi.dp(this, 48)));
+        top.addView(new View(this), new LinearLayout.LayoutParams(NativeUi.dp(this, 10), 1));
         TextView brand = NativeUi.logoMark(this, false, dark);
         top.addView(brand, new LinearLayout.LayoutParams(NativeUi.dp(this, 44), NativeUi.dp(this, 44)));
-        if (!narrow) {
-            TextView title = heading(".txt", 20);
-            top.addView(title, new LinearLayout.LayoutParams(0,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-            top.addView(search, new LinearLayout.LayoutParams(0,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, 2));
-        } else {
-            top.addView(new View(this), new LinearLayout.LayoutParams(0,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        }
+        top.addView(new View(this), new LinearLayout.LayoutParams(NativeUi.dp(this, 10), 1));
+        TextView title = heading(".txt", 20);
+        top.addView(title);
+        top.addView(new View(this), new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         Button lock = NativeUi.smallButton(this, "Lock", false, dark);
+        NativeUi.setIcon(lock, R.drawable.ic_lock, NativeUi.blue(this, dark), 18);
         lock.setOnClickListener(view -> lockVault());
         top.addView(lock);
-        Button add = narrow ? NativeUi.smallButton(this, "+ Add", true, dark)
-                : NativeUi.button(this, "+ Add Password", true, dark);
-        add.setOnClickListener(view -> showEditor(null, "", ""));
-        top.addView(add);
         topbar.addView(top);
-        if (narrow) {
-            LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            searchParams.setMargins(0, NativeUi.dp(this, 8), 0, 0);
-            topbar.addView(search, searchParams);
-        }
+        LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        searchParams.setMargins(0, NativeUi.dp(this, 10), 0, 0);
+        topbar.addView(search, searchParams);
         main.addView(topbar);
 
         LinearLayout content = NativeUi.column(this);
         NativeUi.padding(this, content, 16, 20);
         LinearLayout head = NativeUi.column(this);
+        LinearLayout titleRow = NativeUi.row(this);
         LinearLayout titleGroup = NativeUi.column(this);
         titleGroup.addView(heading("All Passwords", 28));
         countView = muted("0 saved");
         titleGroup.addView(countView);
-        head.addView(titleGroup);
-        TextView hint = NativeUi.pill(this, "↕ Hold a card or label to rearrange", dark);
+        titleRow.addView(titleGroup, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        Button add = NativeUi.buttonWithIcon(this, "+ Add Password", true, dark, R.drawable.ic_plus);
+        add.setOnClickListener(view -> showEditor(null, "", ""));
+        if (!narrow) titleRow.addView(add);
+        head.addView(titleRow);
+        TextView hint = NativeUi.pill(this, "Hold a card or label to rearrange", dark);
+        hint.setTextSize(11);
         LinearLayout.LayoutParams hintParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        hintParams.setMargins(0, NativeUi.dp(this, 8), 0, 0);
+        hintParams.setMargins(0, NativeUi.dp(this, 10), 0, 0);
         hint.setLayoutParams(hintParams);
         head.addView(hint);
+        if (narrow) {
+            LinearLayout.LayoutParams addParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            addParams.setMargins(0, NativeUi.dp(this, 12), 0, 0);
+            head.addView(add, addParams);
+        }
         content.addView(head);
-        content.addView(NativeUi.space(this, 12));
+        content.addView(NativeUi.space(this, 16));
 
         FrameLayout listContainer = new FrameLayout(this);
         entryList = new RecyclerView(this);
@@ -557,26 +604,36 @@ public class MainActivity extends AppCompatActivity {
     private View buildFooter() {
         LinearLayout footer = NativeUi.column(this);
         footer.setGravity(Gravity.CENTER_HORIZONTAL);
-        footer.addView(NativeUi.space(this, 16));
-        LinearLayout links = NativeUi.row(this);
-        links.setGravity(Gravity.CENTER);
-        TextView telegram = NativeUi.pill(this, "Telegram: IMMORTAL_MGS", dark);
+        footer.addView(NativeUi.space(this, 20));
+        boolean compact = getResources().getDisplayMetrics().widthPixels < NativeUi.dp(this, 600);
+        LinearLayout links = compact ? NativeUi.column(this) : NativeUi.row(this);
+        links.setGravity(compact ? Gravity.CENTER_HORIZONTAL : Gravity.CENTER);
+        TextView telegram = NativeUi.link(this, "Telegram: IMMORTAL_MGS", R.drawable.ic_telegram, dark);
         telegram.setOnClickListener(view -> openLink("https://t.me/IMMORTAL_MGS"));
-        links.addView(telegram);
-        links.addView(new View(this), new LinearLayout.LayoutParams(NativeUi.dp(this, 8), 1));
-        TextView github = NativeUi.pill(this, "GitHub", dark);
+        TextView github = NativeUi.link(this, "GitHub project", R.drawable.ic_github, dark);
         github.setOnClickListener(view -> openLink("https://github.com/nariman1988/.txt"));
-        links.addView(github);
+        if (compact) {
+            links.addView(telegram, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            links.addView(NativeUi.space(this, 10));
+            links.addView(github, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        } else {
+            links.addView(telegram);
+            links.addView(new View(this), new LinearLayout.LayoutParams(NativeUi.dp(this, 12), 1));
+            links.addView(github);
+        }
         footer.addView(links, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         TextView note = muted(plainMode
                 ? "No master password • passwords are stored unencrypted on this device."
                 : "Encrypted on this device with your master password.");
         note.setTextSize(12);
+        note.setTextColor(NativeUi.subtleText(this, dark));
         note.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams noteParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        noteParams.setMargins(0, NativeUi.dp(this, 10), 0, 0);
+        noteParams.setMargins(0, NativeUi.dp(this, 14), 0, 0);
         note.setLayoutParams(noteParams);
         footer.addView(note);
         return footer;
@@ -653,21 +710,23 @@ public class MainActivity extends AppCompatActivity {
         head.addView(new View(this), new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         Button close = NativeUi.smallButton(this, "Close", false, dark);
+        NativeUi.setIcon(close, R.drawable.ic_close, NativeUi.blue(this, dark), 18);
         close.setOnClickListener(view -> closeSidebar());
         head.addView(close);
         content.addView(head);
         content.addView(NativeUi.space(this, 18));
         sidebarSection(content, "Vault tools", false);
 
-        sidebarAction(content, "Import passwords", false,
+        sidebarAction(content, "Import passwords", false, R.drawable.ic_import,
                 view -> { closeSidebar(); showImportDialog(); });
-        sidebarAction(content, "Export passwords", false,
+        sidebarAction(content, "Export passwords", false, R.drawable.ic_export,
                 view -> { closeSidebar(); showExportDialog(); });
-        sidebarAction(content, dark ? "Light mode" : "Dark mode", false, view -> toggleTheme());
+        sidebarAction(content, dark ? "Light mode" : "Dark mode", false, R.drawable.ic_moon,
+                view -> toggleTheme());
 
         sidebarSection(content, "Password studio", true);
         LinearLayout generator = NativeUi.column(this);
-        NativeUi.padding(this, generator, 14, 14);
+        NativeUi.padding(this, generator, 16, 16);
         generator.setBackground(NativeUi.box(this, 16, NativeUi.blueSurfaceStrong(this, dark),
                 NativeUi.blueBorder(this, dark), 1));
         generator.addView(NativeUi.sectionLabel(this, "Reference (optional)", dark));
@@ -689,13 +748,13 @@ public class MainActivity extends AppCompatActivity {
             option.setTextSize(13);
             option.setTextColor(NativeUi.primaryText(this, dark));
             option.setChecked(index == 2);
-            option.setPadding(NativeUi.dp(this, 8), NativeUi.dp(this, 5),
-                    NativeUi.dp(this, 8), NativeUi.dp(this, 5));
+            option.setPadding(NativeUi.dp(this, 10), NativeUi.dp(this, 8),
+                    NativeUi.dp(this, 10), NativeUi.dp(this, 8));
             option.setBackground(NativeUi.box(this, 10, NativeUi.cardBackground(this, dark),
                     NativeUi.blueBorder(this, dark), 1));
             LinearLayout.LayoutParams optionParams = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            optionParams.setMargins(0, 0, 0, NativeUi.dp(this, 6));
+            optionParams.setMargins(0, 0, 0, NativeUi.dp(this, 10));
             strengths.addView(option, optionParams);
         }
         generator.addView(strengths);
@@ -711,15 +770,15 @@ public class MainActivity extends AppCompatActivity {
                 Color.parseColor(dark ? "#F87171" : "#DC2626"));
         generatorError.setVisibility(View.GONE);
         generator.addView(generatorError);
-        Button generate = NativeUi.button(this, "Generate password", true, dark);
+        Button generate = NativeUi.buttonWithIcon(this, "Generate password", true, dark, R.drawable.ic_key);
         generate.setTextSize(13);
         LinearLayout.LayoutParams generateParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        generateParams.setMargins(0, NativeUi.dp(this, 10), 0, 0);
+        generateParams.setMargins(0, NativeUi.dp(this, 12), 0, 0);
         generator.addView(generate, generateParams);
         LinearLayout generatorActions = NativeUi.row(this);
-        Button copy = NativeUi.button(this, "Copy", false, dark);
-        Button add = NativeUi.button(this, "Add password", true, dark);
+        Button copy = NativeUi.buttonWithIcon(this, "Copy", false, dark, R.drawable.ic_copy);
+        Button add = NativeUi.buttonWithIcon(this, "Add password", true, dark, R.drawable.ic_plus);
         copy.setTextSize(12);
         add.setTextSize(12);
         copy.setEnabled(false);
@@ -730,7 +789,7 @@ public class MainActivity extends AppCompatActivity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         LinearLayout.LayoutParams actionsParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        actionsParams.setMargins(0, NativeUi.dp(this, 8), 0, 0);
+        actionsParams.setMargins(0, NativeUi.dp(this, 12), 0, 0);
         generator.addView(generatorActions, actionsParams);
         content.addView(generator);
 
@@ -784,22 +843,27 @@ public class MainActivity extends AppCompatActivity {
 
         sidebarSection(content, "Security", true);
         sidebarAction(content, plainMode ? "Set master password" : "Change master password", false,
-                view -> { closeSidebar(); showSecurityDialog(false); });
+                R.drawable.ic_key, view -> { closeSidebar(); showSecurityDialog(false); });
         if (!plainMode) {
-            sidebarAction(content, "Remove master password", false,
+            sidebarAction(content, "Remove master password", false, R.drawable.ic_lock,
                     view -> { closeSidebar(); showSecurityDialog(true); });
         }
-        sidebarSection(content, "Project links", true);
-        TextView telegram = NativeUi.pill(this, "Telegram: IMMORTAL_MGS", dark);
-        telegram.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        View linkDivider = NativeUi.divider(this, dark);
+        LinearLayout.LayoutParams dividerParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 1);
+        dividerParams.setMargins(0, NativeUi.dp(this, 24), 0, NativeUi.dp(this, 16));
+        content.addView(linkDivider, dividerParams);
+        TextView telegram = NativeUi.link(this, "Telegram: IMMORTAL_MGS", R.drawable.ic_telegram, dark);
         telegram.setOnClickListener(view -> openLink("https://t.me/IMMORTAL_MGS"));
-        content.addView(telegram);
-        content.addView(NativeUi.space(this, 8));
-        TextView github = NativeUi.pill(this, "GitHub", dark);
-        github.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams telegramParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        telegramParams.bottomMargin = NativeUi.dp(this, 10);
+        content.addView(telegram, telegramParams);
+        TextView github = NativeUi.link(this, "GitHub project", R.drawable.ic_github, dark);
         github.setOnClickListener(view -> openLink("https://github.com/nariman1988/.txt"));
-        content.addView(github);
-        content.addView(NativeUi.space(this, 20));
+        content.addView(github, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        content.addView(NativeUi.space(this, 24));
         scroll.addView(content, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         panel.addView(scroll, new LinearLayout.LayoutParams(
@@ -811,18 +875,19 @@ public class MainActivity extends AppCompatActivity {
         TextView label = NativeUi.sectionLabel(this, title, dark);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        params.setMargins(0, NativeUi.dp(this, spaced ? 22 : 0), 0, NativeUi.dp(this, 10));
+        params.setMargins(0, NativeUi.dp(this, spaced ? 26 : 0), 0, NativeUi.dp(this, 12));
         content.addView(label, params);
     }
 
-    private Button sidebarAction(LinearLayout content, String title, boolean primary,
+    private Button sidebarAction(LinearLayout content, String title, boolean primary, int iconRes,
                                  View.OnClickListener listener) {
-        Button button = NativeUi.button(this, title, primary, dark);
-        button.setTextSize(13);
+        Button button = NativeUi.buttonWithIcon(this, title, primary, dark, iconRes);
+        button.setTextSize(14);
+        button.setMinHeight(NativeUi.dp(this, 52));
         button.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        params.setMargins(0, 0, 0, NativeUi.dp(this, 8));
+        params.setMargins(0, 0, 0, NativeUi.dp(this, 12));
         content.addView(button, params);
         button.setOnClickListener(listener);
         return button;
@@ -936,12 +1001,12 @@ public class MainActivity extends AppCompatActivity {
         LinearLayout content = screenContent();
 
         LinearLayout head = NativeUi.row(this);
-        Button back = NativeUi.button(this, "← Back", false, dark);
+        Button back = NativeUi.buttonWithIcon(this, "Back", false, dark, R.drawable.ic_back);
         back.setOnClickListener(view -> showMain());
         head.addView(back);
         head.addView(new View(this), new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        Button edit = NativeUi.button(this, "Edit", false, dark);
+        Button edit = NativeUi.buttonWithIcon(this, "Edit", false, dark, R.drawable.ic_edit);
         edit.setOnClickListener(view -> showEditor(entry, "", ""));
         head.addView(edit);
         content.addView(head);
@@ -1000,14 +1065,14 @@ public class MainActivity extends AppCompatActivity {
         password.setTypeface(android.graphics.Typeface.MONOSPACE);
         passwordBox.addView(password);
         LinearLayout passwordActions = NativeUi.row(this);
-        Button show = NativeUi.button(this, visible ? "Hide" : "Show", false, dark);
+        Button show = NativeUi.buttonWithIcon(this, visible ? "Hide" : "Show", false, dark, R.drawable.ic_eye);
         show.setOnClickListener(view -> {
             if (!visiblePasswords.add(entry.id)) visiblePasswords.remove(entry.id);
             showDetails(entry);
         });
         passwordActions.addView(show, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        Button copy = NativeUi.button(this, "Copy", true, dark);
+        Button copy = NativeUi.buttonWithIcon(this, "Copy", true, dark, R.drawable.ic_copy);
         copy.setOnClickListener(view -> copyText(entry.password, entry.site + " password"));
         passwordActions.addView(copy, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1));
@@ -1082,7 +1147,7 @@ public class MainActivity extends AppCompatActivity {
         meta.setTextSize(12);
         meta.setGravity(Gravity.CENTER);
         content.addView(meta);
-        setRootAnimated(scrollContainer(content));
+        setRootAnimated(nestedScrollContainer(content));
     }
 
     private LinearLayout detailPanel(String title, String value, boolean empty) {
@@ -1129,7 +1194,18 @@ public class MainActivity extends AppCompatActivity {
         editingEntry = entry;
         closeSidebar();
         LinearLayout content = screenContent();
-        content.addView(heading(entry == null ? "New Password" : "Edit Password", 27));
+        View.OnClickListener cancelEditor = view -> {
+            if (detailEntry != null) showDetails(detailEntry);
+            else showMain();
+        };
+        LinearLayout editorHead = NativeUi.row(this);
+        editorHead.addView(heading(entry == null ? "New Password" : "Edit Password", 24),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        Button close = NativeUi.buttonWithIcon(this, "Close", false, dark, R.drawable.ic_close);
+        close.setOnClickListener(cancelEditor);
+        editorHead.addView(close);
+        content.addView(editorHead);
+        content.addView(NativeUi.space(this, 16));
         TextView subtitle = muted(entry == null ? "Add a login and any labels you want to remember."
                 : "Update the saved login and its details.");
         subtitle.setTextSize(13);
@@ -1152,6 +1228,7 @@ public class MainActivity extends AppCompatActivity {
         passwordRow.addView(password, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         Button reveal = NativeUi.smallButton(this, "Hide", false, dark);
+        NativeUi.setIcon(reveal, R.drawable.ic_eye, NativeUi.blue(this, dark), 18);
         reveal.setOnClickListener(view -> {
             boolean hidden = (password.getInputType() &
                     android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD) != 0;
@@ -1203,7 +1280,7 @@ public class MainActivity extends AppCompatActivity {
             @Override public void afterTextChanged(Editable text) {}
         });
         updateStrength.run();
-        Button generate = NativeUi.button(this, "Generate strong password", false, dark);
+        Button generate = NativeUi.buttonWithIcon(this, "Generate strong password", false, dark, R.drawable.ic_key);
         generate.setOnClickListener(view -> {
             password.setText(randomPassword(16));
             toast("Strong password generated");
@@ -1235,7 +1312,7 @@ public class MainActivity extends AppCompatActivity {
         });
         content.addView(fields, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        Button addField = NativeUi.button(this, "+ Add another field", false, dark);
+        Button addField = NativeUi.buttonWithIcon(this, "+ Add another field", false, dark, R.drawable.ic_plus);
         addField.setOnClickListener(view -> fieldAdapter.addField());
         content.addView(addField);
         content.addView(NativeUi.space(this, 16));
@@ -1244,19 +1321,30 @@ public class MainActivity extends AppCompatActivity {
         notes.setText(entry == null ? "" : entry.notes);
 
         LinearLayout actions = NativeUi.row(this);
-        Button cancel = NativeUi.button(this, "Cancel", false, dark);
-        cancel.setOnClickListener(view -> {
-            if (detailEntry != null) showDetails(detailEntry);
-            else showMain();
-        });
+        Button cancel = NativeUi.buttonWithIcon(this, "Cancel", false, dark, R.drawable.ic_close);
+        cancel.setOnClickListener(cancelEditor);
         actions.addView(cancel, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        Button save = NativeUi.button(this, entry == null ? "Save Password" : "Save Changes", true, dark);
+        Button save = NativeUi.buttonWithIcon(this, entry == null ? "Save Password" : "Save Changes",
+                true, dark, entry == null ? R.drawable.ic_plus : R.drawable.ic_edit);
         save.setOnClickListener(view -> saveEditedEntry(entry, site, account, url, password, notes, fieldAdapter));
         actions.addView(save, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        content.addView(actions);
-        setRootAnimated(scrollContainer(content));
+
+        LinearLayout actionBar = NativeUi.column(this);
+        actionBar.setBackground(NativeUi.box(this, 0, NativeUi.cardBackground(this, dark),
+                NativeUi.border(this, dark), 1));
+        NativeUi.padding(this, actionBar, 16, 12);
+        actionBar.addView(NativeUi.divider(this, dark), new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 1));
+        actionBar.addView(NativeUi.space(this, 10));
+        actionBar.addView(actions);
+        LinearLayout editorScreen = NativeUi.column(this);
+        editorScreen.addView(nestedScrollContainer(content), new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        editorScreen.addView(actionBar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        setRootAnimated(editorScreen);
     }
 
     private EditText editorInput(LinearLayout content, String label, String hint, boolean multiline) {
