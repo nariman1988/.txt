@@ -4,6 +4,14 @@ let importFileLoad = null;
 let importFileRequest = 0;
 let securityMode = 'change';
 let currentExport = null;
+let sidebarGeneratedPassword = '';
+let sidebarGeneratedReference = '';
+const SIDEBAR_PASSWORD_PRESETS = {
+  weak: { length: 8, substitutions: 0, digits: 0, symbols: 0, capitalize: false },
+  fair: { length: 10, substitutions: 1, digits: 2, symbols: 0, capitalize: true },
+  good: { length: 12, substitutions: 2, digits: 4, symbols: 1, capitalize: true },
+  strong: { length: 16, substitutions: 3, digits: 6, symbols: 2, capitalize: true }
+};
 
 function showFeatureError(id, message) {
   const element = byId(id);
@@ -28,6 +36,97 @@ function closeSidebar() {
   byId('sidebar').classList.add('hidden');
   byId('sidebarOverlay').classList.add('hidden');
   byId('menuBtn').setAttribute('aria-expanded', 'false');
+}
+
+function resetSidebarGenerator() {
+  sidebarGeneratedPassword = '';
+  sidebarGeneratedReference = '';
+  byId('sidebarPasswordReference').value = '';
+  byId('sidebarPasswordStrength').value = 'good';
+  byId('sidebarGeneratedPassword').value = '';
+  byId('sidebarGeneratedPasswordWrap').classList.add('hidden');
+  clearFeatureError('sidebarGeneratorError');
+}
+
+function sidebarRandomCharacters(length, characters) {
+  let result = '';
+  if (window.crypto && window.crypto.getRandomValues) {
+    const values = new Uint32Array(length);
+    window.crypto.getRandomValues(values);
+    for (let index = 0; index < length; index++) result += characters[values[index] % characters.length];
+  } else {
+    for (let index = 0; index < length; index++) result += characters[Math.floor(Math.random() * characters.length)];
+  }
+  return result;
+}
+
+function generateReferencePassword(reference, presetName = 'good') {
+  const cleanReference = String(reference || '').trim().replace(/[^A-Za-z0-9]/g, '');
+  if (!cleanReference) throw new Error('Enter a reference with letters or numbers.');
+  const preset = SIDEBAR_PASSWORD_PRESETS[presetName] || SIDEBAR_PASSWORD_PRESETS.good;
+  const suffixLength = preset.digits + preset.symbols;
+  const baseLength = Math.max(1, preset.length - suffixLength);
+  let base = cleanReference;
+  while (base.length < baseLength) base += cleanReference;
+  base = base.slice(0, baseLength);
+  base = preset.capitalize
+    ? base.charAt(0).toUpperCase() + base.slice(1).toLowerCase()
+    : base.toLowerCase();
+
+  const replacements = { a: '@', e: '3', i: '1', o: '0', s: '$' };
+  let remaining = preset.substitutions;
+  base = base.replace(/[a-z]/gi, character => {
+    if (!remaining) return character;
+    const replacement = replacements[character.toLowerCase()];
+    if (!replacement) return character;
+    remaining--;
+    return replacement;
+  });
+
+  // Numeric-only references still get the character variety promised by the preset.
+  if (preset.capitalize) {
+    if (!/[A-Z]/.test(base)) base = sidebarRandomCharacters(1, 'ABCDEFGHJKLMNPQRSTUVWXYZ') + base.slice(1);
+    if (!/[a-z]/.test(base)) base = base.slice(0, -1) + sidebarRandomCharacters(1, 'abcdefghijkmnpqrstuvwxyz');
+  }
+  return base + sidebarRandomCharacters(preset.digits, '23456789') + sidebarRandomCharacters(preset.symbols, '@#$%&*');
+}
+
+function generateSidebarPassword() {
+  clearFeatureError('sidebarGeneratorError');
+  try {
+    const reference = byId('sidebarPasswordReference').value.trim();
+    const password = generateReferencePassword(reference, byId('sidebarPasswordStrength').value);
+    sidebarGeneratedReference = reference;
+    sidebarGeneratedPassword = password;
+    byId('sidebarGeneratedPassword').value = password;
+    byId('sidebarGeneratedPasswordWrap').classList.remove('hidden');
+    showToast('Reference password generated');
+  } catch (error) {
+    sidebarGeneratedPassword = '';
+    sidebarGeneratedReference = '';
+    byId('sidebarGeneratedPasswordWrap').classList.add('hidden');
+    showFeatureError('sidebarGeneratorError', error.message);
+  }
+}
+
+function invalidateSidebarGeneratedPassword() {
+  sidebarGeneratedPassword = '';
+  sidebarGeneratedReference = '';
+  byId('sidebarGeneratedPassword').value = '';
+  byId('sidebarGeneratedPasswordWrap').classList.add('hidden');
+}
+
+function addSidebarPasswordToForm() {
+  if (!vaultUnlocked || !sidebarGeneratedPassword) return;
+  const reference = sidebarGeneratedReference;
+  const password = sidebarGeneratedPassword;
+  closeSidebar();
+  openAdd();
+  byId('fSite').value = reference;
+  byId('fPassword').value = password;
+  updateStrength();
+  setTimeout(() => byId('fAccountLabel').focus(), 60);
+  showToast('Generated password ready to save');
 }
 
 function closeFeatureModal(id) {
@@ -68,6 +167,7 @@ function resetVaultFeatures() {
   importFileRequest++;
   importFileLoad = null;
   closeSidebar();
+  resetSidebarGenerator();
   ['exportModal', 'importModal', 'securityModal'].forEach(closeFeatureModal);
   ['exportPassword', 'importPassword', 'currentMasterPassword', 'newMasterPassword', 'confirmNewMasterPassword'].forEach(id => {
     byId(id).value = '';
@@ -955,6 +1055,11 @@ byId('sidebarImportBtn').addEventListener('click', openImportModal);
 byId('sidebarExportBtn').addEventListener('click', openExportModal);
 byId('sidebarChangePasswordBtn').addEventListener('click', () => openSecurityModal('change'));
 byId('sidebarRemovePasswordBtn').addEventListener('click', () => openSecurityModal('remove'));
+byId('sidebarGeneratePasswordBtn').addEventListener('click', generateSidebarPassword);
+byId('sidebarCopyPasswordBtn').addEventListener('click', () => copyText(sidebarGeneratedPassword));
+byId('sidebarAddPasswordBtn').addEventListener('click', addSidebarPasswordToForm);
+byId('sidebarPasswordReference').addEventListener('input', invalidateSidebarGeneratedPassword);
+byId('sidebarPasswordStrength').addEventListener('change', invalidateSidebarGeneratedPassword);
 document.querySelectorAll('[data-close]').forEach(button => {
   button.addEventListener('click', () => closeFeatureModal(button.dataset.close));
 });

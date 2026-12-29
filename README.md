@@ -12,9 +12,12 @@ The phone home-screen launcher is a full-bleed blue square with centered `.txt` 
 
 - Add, edit, and delete saved passwords.
 - Save a website/app name, account label, URL, password, notes, and any number of custom fields such as email, username, or phone.
-- Search across saved details.
+- Search website / app names.
 - Show, hide, and copy passwords and other fields.
 - Generate a strong password and see a simple strength indicator.
+- Drag password cards to reorder them, with up/down controls for keyboard and touch use.
+- Reorder custom labels in the editor and full details view.
+- Generate reference-based passwords with Weak, Fair, Good, or Strong presets in the sidebar; copy the result or prefill a new entry.
 - Lock the vault and change or remove its master password.
 - Switch between persistent light and dark themes.
 - Export readable text or password-protected encrypted `.txt` files.
@@ -50,7 +53,7 @@ Example site -> password
 - `index.html` — application screens and dialogs.
 - `styles.css` — responsive light/dark interface.
 - `app.js` — vault state, encryption, storage, and password actions.
-- `features.js` — import/export, text parsing, and dialog behavior.
+- `features.js` — import/export, text parsing, sidebar password generation, and dialog behavior.
 - `app/` — Android WebView project, launcher resources, and test-only debug signing key.
 - `.github/workflows/` — static-site and debug-APK CI builds.
 
