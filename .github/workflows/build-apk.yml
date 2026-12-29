@@ -55,3 +55,36 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+
+  publish-debug-apk:
+    name: Publish installable APK release
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build-debug-apk
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Download built APK
+        uses: actions/download-artifact@v4
+        with:
+          name: txt-vault-debug-apk
+          path: apk
+
+      - name: Publish debug APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test -s apk/app-debug.apk
+          if gh release view debug-apk >/dev/null 2>&1; then
+            gh release upload debug-apk apk/app-debug.apk --clobber
+          else
+            gh release create debug-apk apk/app-debug.apk \
+              --target "${{ github.sha }}" \
+              --title "txt Vault debug APK" \
+              --notes "Installable debug build of the .txt password vault. Use test credentials only." \
+              --prerelease
+          fi
