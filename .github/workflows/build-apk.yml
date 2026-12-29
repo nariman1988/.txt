@@ -51,7 +51,14 @@ jobs:
           cache-disabled: true
 
       - name: Build debug APK
-        run: gradle --no-daemon assembleDebug
+        run: gradle --no-daemon assembleDebug -PdebugVersionCode=${{ github.run_number }}
+
+      - name: Verify debug APK signing
+        run: |
+          apksigner verify --print-certs app/build/outputs/apk/debug/app-debug.apk > /tmp/txt-apk-signing.txt
+          cat /tmp/txt-apk-signing.txt
+          tr -d ':' < /tmp/txt-apk-signing.txt | grep -qi '1618CD7B4BF18F4A28193780568084D0B7115D4053FE928B0583BF70959677FF'
+          keytool -list -keystore app/debug.keystore -storepass android
 
       - name: Verify packaged web assets
         run: |

@@ -2,6 +2,10 @@ plugins {
     id 'com.android.application'
 }
 
+// CI supplies a monotonically increasing debug version code. Local builds
+// default to 2; pass -PdebugVersionCode=<number> for another manual build.
+def debugVersionCode = project.findProperty('debugVersionCode') ?: 2
+
 android {
     namespace 'com.immortalmgs.txtvault'
     compileSdk 35
@@ -10,11 +14,25 @@ android {
         applicationId 'com.immortalmgs.txtvault'
         minSdk 23
         targetSdk 35
-        versionCode 1
-        versionName '1.0'
+        versionCode (debugVersionCode as int)
+        versionName '1.1'
+    }
+
+    signingConfigs {
+        debug {
+            // Test-only key shared by local and CI debug builds. Never use
+            // this key or password for a production/release signing key.
+            storeFile file('debug.keystore')
+            storePassword 'android'
+            keyAlias 'androiddebugkey'
+            keyPassword 'android'
+        }
     }
 
     buildTypes {
+        debug {
+            signingConfig signingConfigs.debug
+        }
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'

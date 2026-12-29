@@ -50,7 +50,7 @@ Example site -> password
 - `styles.css` — responsive blue-and-white interface.
 - `app.js` — vault state, encryption, storage, and password actions.
 - `features.js` — import/export, text parsing, and dialog behavior.
-- `app/` — Android WebView project and launcher resources.
+- `app/` — Android WebView project, launcher resources, and test-only debug signing key.
 - `.github/workflows/` — static-site and debug-APK CI builds.
 
 ## Building
@@ -61,9 +61,15 @@ The Android project uses Java 17, Android SDK 35, and Gradle 8.7. With Gradle in
 gradle --no-daemon assembleDebug
 ```
 
-The debug APK is generated at `app/build/outputs/apk/debug/app-debug.apk`. The repository does not include a Gradle wrapper; the GitHub Actions workflows provide the build environment.
+The debug APK is generated at `app/build/outputs/apk/debug/app-debug.apk`. The repository does not include a Gradle wrapper; the GitHub Actions workflows provide the build environment. Local builds default to version code 2. To choose another version, run `gradle --no-daemon assembleDebug -PdebugVersionCode=<number>`; CI uses its monotonically increasing workflow run number.
 
 For the web version, serve `index.html`, `app.js`, `features.js`, and `styles.css` from the same directory. No backend is required.
+
+## Android updates and debug signing
+
+The package ID remains `com.immortalmgs.txtvault`. Debug builds use the checked-in `app/debug.keystore` so local and CI builds share one signing certificate instead of generating a new certificate on every GitHub runner. This is a **test-only debug key with a public debug password**. Anyone with the repository can sign debug builds with it; never use it for a production or Play Store release.
+
+Android requires the same package ID **and signing certificate** for an in-place update. If the app currently on a phone was signed by an older, different CI-generated key, it must be uninstalled once before the stable-key APK can be installed. Back up the vault first because uninstalling can delete local data. After installing the stable-key build, subsequent debug APKs with a higher version code can update in place.
 
 ## Security and privacy notes
 
