@@ -500,7 +500,7 @@ public class MainActivity extends AppCompatActivity {
         titleGroup.addView(countView);
         titleRow.addView(titleGroup, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        Button add = NativeUi.buttonWithIcon(this, "+ Add Password", true, dark, R.drawable.ic_plus);
+        Button add = NativeUi.buttonWithIcon(this, "Add Password", true, dark, R.drawable.ic_plus);
         add.setOnClickListener(view -> showEditor(null, "", ""));
         if (!narrow) titleRow.addView(add);
         head.addView(titleRow);
@@ -564,7 +564,7 @@ public class MainActivity extends AppCompatActivity {
 
     private View buildEmptyState() {
         LinearLayout state = NativeUi.column(this);
-        state.setGravity(Gravity.CENTER_HORIZONTAL);
+        state.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.CENTER_VERTICAL);
         android.graphics.drawable.GradientDrawable emptyBackground = NativeUi.box(this, 24,
                 NativeUi.blueSurface(this, dark), NativeUi.blueBorder(this, dark), 2);
         emptyBackground.setStroke(NativeUi.dp(this, 2), NativeUi.blueBorder(this, dark),
@@ -606,23 +606,17 @@ public class MainActivity extends AppCompatActivity {
         footer.setGravity(Gravity.CENTER_HORIZONTAL);
         footer.addView(NativeUi.space(this, 20));
         boolean compact = getResources().getDisplayMetrics().widthPixels < NativeUi.dp(this, 600);
-        LinearLayout links = compact ? NativeUi.column(this) : NativeUi.row(this);
-        links.setGravity(compact ? Gravity.CENTER_HORIZONTAL : Gravity.CENTER);
-        TextView telegram = NativeUi.link(this, "Telegram: IMMORTAL_MGS", R.drawable.ic_telegram, dark);
+        LinearLayout links = NativeUi.row(this);
+        links.setGravity(Gravity.CENTER);
+        TextView telegram = NativeUi.link(this,
+                compact ? "Telegram" : "Telegram: IMMORTAL_MGS", R.drawable.ic_telegram, dark);
         telegram.setOnClickListener(view -> openLink("https://t.me/IMMORTAL_MGS"));
-        TextView github = NativeUi.link(this, "GitHub project", R.drawable.ic_github, dark);
+        TextView github = NativeUi.link(this,
+                compact ? "GitHub" : "GitHub project", R.drawable.ic_github, dark);
         github.setOnClickListener(view -> openLink("https://github.com/nariman1988/.txt"));
-        if (compact) {
-            links.addView(telegram, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            links.addView(NativeUi.space(this, 10));
-            links.addView(github, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        } else {
-            links.addView(telegram);
-            links.addView(new View(this), new LinearLayout.LayoutParams(NativeUi.dp(this, 12), 1));
-            links.addView(github);
-        }
+        links.addView(telegram);
+        links.addView(new View(this), new LinearLayout.LayoutParams(NativeUi.dp(this, 12), 1));
+        links.addView(github);
         footer.addView(links, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         TextView note = muted(plainMode
@@ -1312,7 +1306,7 @@ public class MainActivity extends AppCompatActivity {
         });
         content.addView(fields, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        Button addField = NativeUi.buttonWithIcon(this, "+ Add another field", false, dark, R.drawable.ic_plus);
+        Button addField = NativeUi.buttonWithIcon(this, "Add another field", false, dark, R.drawable.ic_plus);
         addField.setOnClickListener(view -> fieldAdapter.addField());
         content.addView(addField);
         content.addView(NativeUi.space(this, 16));

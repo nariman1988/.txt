@@ -115,7 +115,9 @@ public final class EntryAdapter extends RecyclerView.Adapter<EntryAdapter.Holder
         head.addView(titleGroup, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1));
 
+        boolean compact = context.getResources().getDisplayMetrics().widthPixels < NativeUi.dp(context, 600);
         LinearLayout actions = NativeUi.row(context);
+        actions.setGravity(compact ? android.view.Gravity.END : android.view.Gravity.START);
         Button edit = NativeUi.smallButton(context, "Edit", false, dark);
         NativeUi.setIcon(edit, R.drawable.ic_edit, NativeUi.blue(context, dark), 16);
         edit.setOnClickListener(view -> listener.edit(entry));
@@ -126,7 +128,6 @@ public final class EntryAdapter extends RecyclerView.Adapter<EntryAdapter.Holder
         NativeUi.setIcon(delete, R.drawable.ic_delete, deleteColor, 16);
         delete.setOnClickListener(view -> listener.delete(entry));
         actions.addView(delete);
-        boolean compact = context.getResources().getDisplayMetrics().widthPixels < NativeUi.dp(context, 600);
         if (!compact) head.addView(actions);
         holder.card.addView(head);
         if (compact) {
@@ -195,9 +196,13 @@ public final class EntryAdapter extends RecyclerView.Adapter<EntryAdapter.Holder
         String displayed = visible ? entry.password : repeatDots(entry.password.length());
         TextView password = NativeUi.text(context, displayed, 16, NativeUi.primaryText(context, dark));
         password.setTypeface(android.graphics.Typeface.MONOSPACE);
+        password.setMaxLines(2);
+        password.setEllipsize(TextUtils.TruncateAt.END);
         passwordBox.addView(password);
         LinearLayout passwordActions = NativeUi.row(context);
+        passwordActions.setGravity(android.view.Gravity.CENTER_VERTICAL);
         Button show = NativeUi.smallButton(context, visible ? "Hide" : "Show", false, dark);
+        show.setMinimumWidth(0);
         NativeUi.setIcon(show, R.drawable.ic_eye, NativeUi.blue(context, dark), 16);
         show.setOnClickListener(view -> listener.togglePassword(entry));
         passwordActions.addView(show);
