@@ -18,17 +18,19 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Check web sources
+      - name: Check native Android sources
         run: |
-          node --check app.js
-          node --check features.js
           test -f app/src/main/AndroidManifest.xml
           test -f app/src/main/java/com/immortalmgs/txtvault/MainActivity.java
+          test -f app/src/main/java/com/immortalmgs/txtvault/VaultEntry.java
+          test -f app/src/main/java/com/immortalmgs/txtvault/VaultCrypto.java
           test -f app/src/main/res/mipmap-mdpi/ic_launcher.png
-          grep -q 'id="entryDetailTab"' index.html
-          grep -q 'id="vaultMain"' index.html
-          grep -q '<title>.txt</title>' index.html
+          grep -q 'public class MainActivity extends AppCompatActivity' app/src/main/java/com/immortalmgs/txtvault/MainActivity.java
           grep -q '<string name="app_name">.txt</string>' app/src/main/res/values/strings.xml
+          if grep -RniE 'android\.webkit|WebView|assets/www|syncWebAssets' app/src app/build.gradle; then
+            echo 'Browser runtime or asset wiring is not allowed in the native Android app'
+            exit 1
+          fi
 
       - name: Set up Java 17
         uses: actions/setup-java@v5
@@ -62,13 +64,12 @@ jobs:
           tr -d ':' < /tmp/txt-apk-signing.txt | grep -qi '1618CD7B4BF18F4A28193780568084D0B7115D4053FE928B0583BF70959677FF'
           "${JAVA_HOME:+$JAVA_HOME/bin/}keytool" -list -keystore app/debug.keystore -storepass android
 
-      - name: Verify packaged web assets
+      - name: Verify native APK package
         run: |
-          test -f app/build/generated/assets/www/index.html
           unzip -Z1 app/build/outputs/apk/debug/app-debug.apk > /tmp/txt-apk-contents.txt
-          grep -q '^assets/www/index.html$' /tmp/txt-apk-contents.txt
-          if grep -q '^assets/www/vendor/' /tmp/txt-apk-contents.txt; then
-            echo 'Unexpected vendored runtime in APK'
+          grep -q '^classes.dex$' /tmp/txt-apk-contents.txt
+          if grep -q '^assets/www/' /tmp/txt-apk-contents.txt; then
+            echo 'Web assets must not be packaged in the native APK'
             exit 1
           fi
 
@@ -109,7 +110,7 @@ jobs:
             gh release create debug-apk apk/app-debug.apk \
               --target "${{ github.sha }}" \
               --title ".txt debug APK" \
-              --notes "Installable debug build of the .txt password vault. Use test credentials only." \
+              --notes "Installable native Android debug build of the .txt password vault. Use test credentials only." \
               --prerelease
           fi
 
@@ -125,12 +126,12 @@ jobs:
             gh release edit "$TAG" \
               --title ".txt password vault ${VERSION}" \
               --latest \
-              --notes "Installable .txt password vault release ${VERSION}. This build uses the repository debug key and test credentials only." \
+              --notes "Installable native Android .txt password vault release ${VERSION}. This build uses the repository debug key and test credentials only." \
               --target "${{ github.sha }}"
             gh release upload "$TAG" apk/app-debug.apk --clobber
           else
             gh release create "$TAG" apk/app-debug.apk \
               --target "${{ github.sha }}" \
               --title ".txt password vault ${VERSION}" \
-              --notes "Installable .txt password vault release ${VERSION}. This build uses the repository debug key and test credentials only."
+              --notes "Installable native Android .txt password vault release ${VERSION}. This build uses the repository debug key and test credentials only."
           fi

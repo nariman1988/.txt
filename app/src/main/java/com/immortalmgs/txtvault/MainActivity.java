@@ -1,298 +1,1141 @@
 package com.immortalmgs.txtvault;
 
-import android.annotation.SuppressLint;
-import android.app.Activity;
-import android.content.ActivityNotFoundException;
 import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
+import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
-import android.webkit.JavascriptInterface;
-import android.webkit.ValueCallback;
-import android.webkit.WebChromeClient;
-import android.webkit.WebResourceRequest;
-import android.webkit.WebResourceResponse;
-import android.webkit.WebSettings;
-import android.webkit.WebView;
-import android.webkit.WebViewClient;
+import android.text.Editable;
+import android.text.TextWatcher;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
+import android.widget.ScrollView;
+import android.widget.TextView;
 import android.widget.Toast;
 
-import androidx.core.graphics.Insets;
-import androidx.core.view.ViewCompat;
-import androidx.core.view.WindowInsetsCompat;
-import androidx.webkit.WebViewAssetLoader;
+import androidx.appcompat.app.AlertDialog;
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.app.AppCompatDelegate;
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
 
 import org.json.JSONObject;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
-public class MainActivity extends Activity {
-    private static final String ASSET_ORIGIN = "https://appassets.androidplatform.net";
-    private static final String APP_URL = ASSET_ORIGIN + "/assets/www/index.html";
+import javax.crypto.SecretKey;
+
+/** Fully native Android password vault. */
+public class MainActivity extends AppCompatActivity {
     private static final int REQUEST_IMPORT_FILE = 41;
     private static final int REQUEST_SAVE_FILE = 42;
 
-    private WebView webView;
-    private WebViewAssetLoader assetLoader;
-    private ValueCallback<Uri[]> importCallback;
+    private FrameLayout root;
+    private final List<VaultEntry> entries = new ArrayList<>();
+    private final Set<String> visiblePasswords = new HashSet<>();
+    private SecretKey vaultKey;
+    private byte[] vaultSalt;
+    private int vaultIterations = VaultCrypto.PBKDF2_ITERATIONS;
+    private boolean plainMode;
+    private boolean unlocked;
+    private boolean dark;
+    private String screen = "auth";
+    private String searchQuery = "";
+    private VaultEntry detailEntry;
+    private VaultEntry editingEntry;
+    private EntryAdapter entryAdapter;
+    private RecyclerView entryList;
+    private TextView emptyView;
+    private View sidebarPanel;
+    private View sidebarDim;
+    private boolean sidebarOpen;
+    private String generatedPassword = "";
+    private String generatedReference = "";
+    private EditText importInput;
+    private TextView authError;
     private String pendingSaveName;
     private String pendingSaveContent;
+    private List<VaultEntry> orderBeforeDrag;
 
-    @SuppressLint("SetJavaScriptEnabled")
+    private final EntryAdapter.Listener entryListener = new EntryAdapter.Listener() {
+        @Override public void open(VaultEntry entry) { showDetails(entry); }
+        @Override public void edit(VaultEntry entry) { showEditor(entry, "", ""); }
+        @Override public void delete(VaultEntry entry) { confirmDelete(entry); }
+        @Override public void copy(String value, String label) { copyText(value, label); }
+        @Override public void togglePassword(VaultEntry entry) {
+            if (!visiblePasswords.add(entry.id)) visiblePasswords.remove(entry.id);
+            if (entryAdapter != null) entryAdapter.notifyDataSetChanged();
+        }
+    };
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        dark = VaultRepository.isDark(this);
+        AppCompatDelegate.setDefaultNightMode(dark
+                ? AppCompatDelegate.MODE_NIGHT_YES : AppCompatDelegate.MODE_NIGHT_NO);
         super.onCreate(savedInstanceState);
-
-        // A virtual HTTPS origin gives the vault a secure browser context and
-        // persistent Web Storage/IndexedDB without hosting any files online.
-        assetLoader = new WebViewAssetLoader.Builder()
-                .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this))
-                .build();
-
-        webView = new WebView(this);
-        WebSettings settings = webView.getSettings();
-        settings.setJavaScriptEnabled(true);
-        settings.setDomStorageEnabled(true);
-        settings.setDatabaseEnabled(true);
-        settings.setAllowFileAccess(false);
-        settings.setAllowFileAccessFromFileURLs(false);
-        settings.setAllowUniversalAccessFromFileURLs(false);
-        settings.setMediaPlaybackRequiresUserGesture(true);
-        webView.setBackgroundColor(0xFFFFFFFF);
-        webView.addJavascriptInterface(new VaultBridge(), "AndroidVault");
-
-        webView.setWebViewClient(new WebViewClient() {
-            @Override
-            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-                return assetLoader.shouldInterceptRequest(request.getUrl());
-            }
-
-            @Override
-            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                return openExternalIfNeeded(request.getUrl().toString());
-            }
-
-            @Override
-            public boolean shouldOverrideUrlLoading(WebView view, String url) {
-                return openExternalIfNeeded(url);
-            }
-
-            @Override
-            public void onPageFinished(WebView view, String url) {
-                if (url.startsWith(ASSET_ORIGIN)) {
-                    view.evaluateJavascript("document.documentElement.classList.add('android-app');", null);
-                }
-            }
-        });
-
-        webView.setWebChromeClient(new WebChromeClient() {
-            @Override
-            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> filePathCallback,
-                                             WebChromeClient.FileChooserParams fileChooserParams) {
-                if (importCallback != null) importCallback.onReceiveValue(null);
-                importCallback = filePathCallback;
-                try {
-                    startActivityForResult(fileChooserParams.createIntent(), REQUEST_IMPORT_FILE);
-                } catch (Exception error) {
-                    importCallback.onReceiveValue(null);
-                    importCallback = null;
-                    Toast.makeText(MainActivity.this, "File picker unavailable", Toast.LENGTH_SHORT).show();
-                }
-                return true;
-            }
-        });
-
-        FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(0xFFFFFFFF);
-        root.addView(webView, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT));
+        root = new FrameLayout(this);
+        root.setId(View.generateViewId());
         setContentView(root);
-
-        // Keep the top bar and controls below the status bar, camera cutout,
-        // and Dynamic Island instead of drawing them underneath the notch.
-        ViewCompat.setOnApplyWindowInsetsListener(root, (view, windowInsets) -> {
-            Insets insets = windowInsets.getInsets(
-                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
-            view.setPadding(insets.left, insets.top, insets.right, insets.bottom);
-            return windowInsets;
-        });
-        ViewCompat.requestApplyInsets(root);
-
-        // Always start with a fresh document. Session restoration in app.js
-        // decides whether the vault may remain unlocked after recreation.
-        webView.loadUrl(APP_URL);
+        getWindow().setStatusBarColor(NativeUi.color(this, dark, "#FFFFFF", "#0F172A"));
+        try {
+            JSONObject record = VaultRepository.loadRecord(this);
+            if (record == null) {
+                showSetup();
+            } else if ("plain".equals(record.optString("mode"))) {
+                entries.addAll(VaultRepository.plainEntries(record));
+                plainMode = true;
+                unlocked = true;
+                showMain();
+            } else {
+                showUnlock(record);
+            }
+        } catch (Exception error) {
+            showSetup();
+            showAuthError("Vault storage could not be read. Create a new vault or restore a backup.");
+        }
     }
 
-    private boolean openExternalIfNeeded(String url) {
-        if (url == null) return true;
-        if (url.equals("about:blank") || url.startsWith(ASSET_ORIGIN + "/assets/")) return false;
-        if (url.startsWith("https://") || url.startsWith("http://")) {
+    private void setRoot(View view) {
+        root.removeAllViews();
+        root.addView(view, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private ScrollView scrollContainer(LinearLayout content) {
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.addView(content, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return scroll;
+    }
+
+    private LinearLayout screenContent() {
+        LinearLayout content = NativeUi.column(this);
+        NativeUi.padding(this, content, 22, 24);
+        return content;
+    }
+
+    private TextView heading(String value, float size) {
+        TextView view = NativeUi.text(this, value, size,
+                NativeUi.color(this, dark, "#0F172A", "#E2E8F0"));
+        view.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        return view;
+    }
+
+    private TextView muted(String value) {
+        return NativeUi.text(this, value, 14,
+                NativeUi.color(this, dark, "#64748B", "#94A3B8"));
+    }
+
+    private void showAuthError(String message) {
+        if (authError != null) {
+            authError.setText(message);
+            authError.setVisibility(View.VISIBLE);
+        } else {
+            Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void showSetup() {
+        showAuthScreen(true, null);
+    }
+
+    private void showUnlock(JSONObject record) {
+        showAuthScreen(false, record);
+    }
+
+    private void showAuthScreen(boolean setup, JSONObject record) {
+        screen = "auth";
+        unlocked = false;
+        detailEntry = null;
+        editingEntry = null;
+        root.removeAllViews();
+        LinearLayout content = screenContent();
+        content.setGravity(Gravity.CENTER_HORIZONTAL);
+        TextView logo = heading(".txt", 38);
+        logo.setGravity(Gravity.CENTER);
+        content.addView(logo);
+        content.addView(heading(setup ? "Create your master password" : "Vault Locked", 24));
+        content.addView(muted(setup
+                ? "Choose a password to encrypt this device's vault."
+                : "Enter your master password to unlock."));
+        EditText password = NativeUi.input(this, "Master password", dark, false);
+        password.setInputType(android.text.InputType.TYPE_CLASS_TEXT |
+                android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        if (!setup && record != null && "plain".equals(record.optString("mode"))) password.setVisibility(View.GONE);
+        content.addView(password);
+        EditText confirmation = null;
+        CheckBox noMaster = null;
+        if (setup) {
+            confirmation = NativeUi.input(this, "Confirm master password", dark, false);
+            confirmation.setInputType(android.text.InputType.TYPE_CLASS_TEXT |
+                    android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            content.addView(confirmation);
+            noMaster = new CheckBox(this);
+            noMaster.setText("Continue without a master password");
+            noMaster.setTextColor(NativeUi.color(this, dark, "#334155", "#CBD5E1"));
+            content.addView(noMaster);
+        }
+        authError = NativeUi.text(this, "", 13, Color.parseColor(dark ? "#F87171" : "#DC2626"));
+        authError.setVisibility(View.GONE);
+        content.addView(authError);
+        Button action = NativeUi.button(this, setup ? "Create vault" :
+                (record != null && "plain".equals(record.optString("mode")) ? "Open vault" : "Unlock"), true, dark);
+        final EditText confirmed = confirmation;
+        final CheckBox withoutPassword = noMaster;
+        action.setOnClickListener(view -> {
+            if (setup) createVault(password.getText().toString(), confirmed.getText().toString(),
+                    withoutPassword.isChecked());
+            else if (record != null && "plain".equals(record.optString("mode"))) unlockPlain(record);
+            else unlockVault(record, password.getText().toString());
+        });
+        content.addView(action);
+        setRoot(scrollContainer(content));
+    }
+
+    private void createVault(String password, String confirmation, boolean withoutPassword) {
+        try {
+            if (withoutPassword) {
+                plainMode = true;
+                vaultKey = null;
+                vaultSalt = null;
+                VaultRepository.saveRecord(this, VaultRepository.createRecord(entries, null, null,
+                        vaultIterations, true));
+                unlocked = true;
+                showMain();
+                toast("Vault created without a master password");
+                return;
+            }
+            if (password.length() < 8) throw new IllegalArgumentException("Use at least 8 characters.");
+            if (!password.equals(confirmation)) throw new IllegalArgumentException("Passwords do not match.");
+            byte[] salt = VaultCrypto.randomBytes(16);
+            SecretKey key = VaultCrypto.deriveKey(password, salt, VaultCrypto.PBKDF2_ITERATIONS);
+            VaultRepository.saveRecord(this, VaultRepository.createRecord(entries, key, salt,
+                    VaultCrypto.PBKDF2_ITERATIONS, false));
+            vaultKey = key;
+            vaultSalt = salt;
+            plainMode = false;
+            unlocked = true;
+            showMain();
+            toast("Vault created");
+        } catch (Exception error) {
+            showAuthError(error.getMessage() == null ? "Could not create the vault." : error.getMessage());
+        }
+    }
+
+    private void unlockVault(JSONObject record, String password) {
+        try {
+            if (password.length() == 0) throw new IllegalArgumentException("Enter your master password.");
+            byte[] salt = VaultCrypto.decode(record.getString("salt"));
+            int iterations = record.optInt("iterations", VaultCrypto.PBKDF2_ITERATIONS);
+            SecretKey key = VaultCrypto.deriveKey(password, salt, iterations);
+            List<VaultEntry> decrypted = VaultRepository.decryptEntries(record, key);
+            entries.clear();
+            entries.addAll(decrypted);
+            vaultKey = key;
+            vaultSalt = salt;
+            vaultIterations = iterations;
+            plainMode = false;
+            unlocked = true;
+            showMain();
+        } catch (Exception error) {
+            showAuthError("Incorrect master password or damaged vault data.");
+        }
+    }
+
+    private void unlockPlain(JSONObject record) {
+        try {
+            entries.clear();
+            entries.addAll(VaultRepository.plainEntries(record));
+            plainMode = true;
+            vaultKey = null;
+            vaultSalt = null;
+            unlocked = true;
+            showMain();
+        } catch (Exception error) {
+            showAuthError("Could not open this vault.");
+        }
+    }
+
+    private void lockVault() {
+        JSONObject record;
+        try {
+            record = VaultRepository.loadRecord(this);
+        } catch (Exception error) {
+            record = null;
+        }
+        unlocked = false;
+        vaultKey = null;
+        vaultSalt = null;
+        entries.clear();
+        visiblePasswords.clear();
+        closeSidebar();
+        if (record == null) showSetup();
+        else showUnlock(record);
+    }
+
+    private boolean saveVault(boolean notify) {
+        try {
+            VaultRepository.saveRecord(this, VaultRepository.createRecord(entries, vaultKey,
+                    vaultSalt, vaultIterations, plainMode));
+            if (notify) toast("Vault saved");
+            return true;
+        } catch (Exception error) {
+            toast("Could not save the vault. Please try again.");
+            return false;
+        }
+    }
+
+    private void toast(String message) {
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+    }
+
+    private void copyText(String value, String label) {
+        ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (clipboard == null) {
+            toast("Copy is unavailable");
+            return;
+        }
+        clipboard.setPrimaryClip(ClipData.newPlainText(label, value == null ? "" : value));
+        toast("Copied to clipboard");
+    }
+
+    private List<VaultEntry> filteredEntries() {
+        List<VaultEntry> result = new ArrayList<>();
+        String query = searchQuery.trim().toLowerCase(Locale.US);
+        for (VaultEntry entry : entries) {
+            if (query.length() == 0 || entry.site.toLowerCase(Locale.US).contains(query)) result.add(entry);
+        }
+        return result;
+    }
+
+    private boolean matchesQuery(VaultEntry entry) {
+        String query = searchQuery.trim().toLowerCase(Locale.US);
+        return query.length() == 0 || entry.site.toLowerCase(Locale.US).contains(query);
+    }
+
+    private void showMain() {
+        screen = "main";
+        detailEntry = null;
+        editingEntry = null;
+        sidebarOpen = false;
+        root.removeAllViews();
+        FrameLayout frame = new FrameLayout(this);
+        LinearLayout main = NativeUi.column(this);
+        NativeUi.padding(this, main, 16, 14);
+
+        LinearLayout top = NativeUi.row(this);
+        Button menu = NativeUi.button(this, "Menu", false, dark);
+        menu.setOnClickListener(view -> toggleSidebar());
+        top.addView(menu);
+        TextView title = heading(".txt", 25);
+        title.setGravity(Gravity.CENTER_VERTICAL);
+        top.addView(title, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        Button lock = NativeUi.button(this, "Lock", false, dark);
+        lock.setOnClickListener(view -> lockVault());
+        top.addView(lock);
+        Button add = NativeUi.button(this, "+ Add", true, dark);
+        add.setOnClickListener(view -> showEditor(null, "", ""));
+        top.addView(add);
+        main.addView(top);
+
+        EditText search = NativeUi.input(this, "Search website / app", dark, false);
+        search.setText(searchQuery);
+        search.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence text, int start, int before, int count) {
+                searchQuery = text.toString();
+                filterVisibleEntries();
+            }
+            @Override public void afterTextChanged(Editable text) {}
+        });
+        main.addView(search);
+        main.addView(muted("Hold a card to rearrange. Search only matches Website / App."));
+
+        FrameLayout listContainer = new FrameLayout(this);
+        entryList = new RecyclerView(this);
+        entryList.setLayoutManager(new LinearLayoutManager(this));
+        entryList.setClipToPadding(false);
+        List<VaultEntry> visible = filteredEntries();
+        entryAdapter = new EntryAdapter(visible, visiblePasswords, dark, entryListener);
+        entryList.setAdapter(entryAdapter);
+        NativeReorder.attach(entryList, entryAdapter, new NativeReorder.Listener() {
+            @Override public void onMove(int from, int to) {
+                if (orderBeforeDrag == null) orderBeforeDrag = new ArrayList<>(entries);
+                entryAdapter.moveItem(from, to);
+            }
+            @Override public void onDrop() { persistEntryOrder(); }
+        });
+        listContainer.addView(entryList, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        emptyView = NativeUi.text(this, "", 17,
+                NativeUi.color(this, dark, "#64748B", "#94A3B8"));
+        emptyView.setGravity(Gravity.CENTER);
+        NativeUi.padding(this, emptyView, 24, 24);
+        listContainer.addView(emptyView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        main.addView(listContainer, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        frame.addView(main, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        sidebarDim = new View(this);
+        sidebarDim.setBackgroundColor(Color.argb(100, 15, 23, 42));
+        sidebarDim.setVisibility(View.GONE);
+        sidebarDim.setOnClickListener(view -> closeSidebar());
+        frame.addView(sidebarDim, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        sidebarPanel = buildSidebar();
+        frame.addView(sidebarPanel, new FrameLayout.LayoutParams(NativeUi.dp(this, 330),
+                ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
+        setRoot(frame);
+        updateEmptyState();
+    }
+
+    private void filterVisibleEntries() {
+        if (entryAdapter == null) return;
+        List<VaultEntry> filtered = filteredEntries();
+        entryAdapter.getItems().clear();
+        entryAdapter.getItems().addAll(filtered);
+        entryAdapter.notifyDataSetChanged();
+        updateEmptyState();
+    }
+
+    private void updateEmptyState() {
+        if (emptyView == null || entryAdapter == null) return;
+        boolean empty = entryAdapter.getItemCount() == 0;
+        emptyView.setVisibility(empty ? View.VISIBLE : View.GONE);
+        if (empty) emptyView.setText(entries.isEmpty() ? "Your vault is empty\nTap + Add to create a password."
+                : "No matching Website / App names");
+    }
+
+    private void persistEntryOrder() {
+        if (entryAdapter == null || orderBeforeDrag == null) return;
+        List<VaultEntry> previous = orderBeforeDrag;
+        orderBeforeDrag = null;
+        List<VaultEntry> ordered = new ArrayList<>(entryAdapter.getItems());
+        if (searchQuery.trim().length() == 0) {
+            entries.clear();
+            entries.addAll(ordered);
+        } else {
+            List<VaultEntry> merged = new ArrayList<>();
+            int visibleIndex = 0;
+            for (VaultEntry item : entries) {
+                if (matchesQuery(item) && visibleIndex < ordered.size()) merged.add(ordered.get(visibleIndex++));
+                else merged.add(item);
+            }
+            entries.clear();
+            entries.addAll(merged);
+        }
+        if (!saveVault(false)) {
+            entries.clear();
+            entries.addAll(previous);
+            filterVisibleEntries();
+            return;
+        }
+        entryAdapter.notifyDataSetChanged();
+        toast("Password order updated");
+    }
+
+    private LinearLayout buildSidebar() {
+        LinearLayout panel = NativeUi.column(this);
+        panel.setVisibility(View.GONE);
+        panel.setBackground(NativeUi.box(this, 0,
+                NativeUi.color(this, dark, "#FFFFFF", "#111C33"),
+                NativeUi.color(this, dark, "#E2E8F0", "#294466"), 1));
+        NativeUi.padding(this, panel, 18, 20);
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout content = NativeUi.column(this);
+        NativeUi.padding(this, content, 2, 0);
+        LinearLayout head = NativeUi.row(this);
+        head.addView(heading(".txt", 27));
+        Button close = NativeUi.button(this, "Close", false, dark);
+        close.setOnClickListener(view -> closeSidebar());
+        head.addView(close, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        content.addView(head);
+        content.addView(muted("Vault tools"));
+
+        Button importButton = NativeUi.button(this, "Import passwords", false, dark);
+        importButton.setOnClickListener(view -> { closeSidebar(); showImportDialog(); });
+        content.addView(importButton);
+        Button exportButton = NativeUi.button(this, "Export passwords", false, dark);
+        exportButton.setOnClickListener(view -> { closeSidebar(); showExportDialog(); });
+        content.addView(exportButton);
+        Button themeButton = NativeUi.button(this, dark ? "Light mode" : "Dark mode", false, dark);
+        themeButton.setOnClickListener(view -> toggleTheme());
+        content.addView(themeButton);
+
+        content.addView(heading("Password studio", 19));
+        content.addView(muted("Reference is optional"));
+        EditText reference = NativeUi.input(this, "Reference (optional)", dark, false);
+        content.addView(reference);
+        RadioGroup strengths = new RadioGroup(this);
+        strengths.setOrientation(LinearLayout.VERTICAL);
+        String[] values = {"weak", "fair", "good", "strong"};
+        String[] labels = {"Weak · 8 characters", "Fair · 10 characters", "Good · 12 characters", "Strong · 16 characters"};
+        for (int index = 0; index < values.length; index++) {
+            RadioButton option = new RadioButton(this);
+            option.setId(View.generateViewId());
+            option.setText(labels[index]);
+            option.setTextSize(14);
+            option.setTextColor(NativeUi.color(this, dark, "#0F172A", "#E2E8F0"));
+            option.setChecked(index == 2);
+            strengths.addView(option);
+        }
+        content.addView(strengths);
+        TextView generated = NativeUi.text(this, "", 15,
+                NativeUi.color(this, dark, "#0F172A", "#E2E8F0"));
+        generated.setTypeface(android.graphics.Typeface.MONOSPACE);
+        generated.setBackground(NativeUi.box(this, 12,
+                NativeUi.color(this, dark, "#EFF6FF", "#0F172A"),
+                NativeUi.color(this, dark, "#BFDBFE", "#294466"), 1));
+        NativeUi.padding(this, generated, 12, 12);
+        generated.setVisibility(View.GONE);
+        content.addView(generated);
+        TextView generatorError = NativeUi.text(this, "", 12, Color.parseColor(dark ? "#F87171" : "#DC2626"));
+        generatorError.setVisibility(View.GONE);
+        content.addView(generatorError);
+        Button generate = NativeUi.button(this, "Generate password", true, dark);
+        Button copy = NativeUi.button(this, "Copy", false, dark);
+        Button add = NativeUi.button(this, "Add password", true, dark);
+        copy.setEnabled(false);
+        add.setEnabled(false);
+        Runnable invalidate = () -> {
+            generatedPassword = "";
+            generatedReference = "";
+            generated.setText("");
+            generated.setVisibility(View.GONE);
+            copy.setEnabled(false);
+            add.setEnabled(false);
+        };
+        reference.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence text, int start, int before, int count) { invalidate.run(); }
+            @Override public void afterTextChanged(Editable text) {}
+        });
+        strengths.setOnCheckedChangeListener((group, checkedId) -> invalidate.run());
+        generate.setOnClickListener(view -> {
             try {
-                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
-            } catch (ActivityNotFoundException error) {
-                Toast.makeText(this, "No browser available", Toast.LENGTH_SHORT).show();
+                int checked = strengths.getCheckedRadioButtonId();
+                String preset = "good";
+                for (int index = 0; index < values.length; index++) {
+                    if (strengths.getChildAt(index).getId() == checked) preset = values[index];
+                }
+                generatedReference = reference.getText().toString().trim();
+                generatedPassword = generateSidebarPassword(generatedReference, preset);
+                generated.setText(generatedPassword);
+                generated.setVisibility(View.VISIBLE);
+                generatorError.setVisibility(View.GONE);
+                copy.setEnabled(true);
+                add.setEnabled(true);
+            } catch (Exception error) {
+                generatedPassword = "";
+                generatedReference = "";
+                generated.setVisibility(View.GONE);
+                copy.setEnabled(false);
+                add.setEnabled(false);
+                generatorError.setText(error.getMessage());
+                generatorError.setVisibility(View.VISIBLE);
+            }
+        });
+        copy.setOnClickListener(view -> copyText(generatedPassword, "Generated password"));
+        add.setOnClickListener(view -> {
+            if (generatedPassword.length() == 0) return;
+            String referenceValue = generatedReference;
+            String passwordValue = generatedPassword;
+            closeSidebar();
+            showEditor(null, referenceValue, passwordValue);
+        });
+        content.addView(generate);
+        content.addView(copy);
+        content.addView(add);
+
+        content.addView(heading("Security", 19));
+        Button security = NativeUi.button(this, plainMode ? "Set master password" : "Change master password", false, dark);
+        security.setOnClickListener(view -> { closeSidebar(); showSecurityDialog(false); });
+        content.addView(security);
+        if (!plainMode) {
+            Button remove = NativeUi.button(this, "Remove master password", false, dark);
+            remove.setOnClickListener(view -> { closeSidebar(); showSecurityDialog(true); });
+            content.addView(remove);
+        }
+        content.addView(heading("Project links", 19));
+        TextView telegram = NativeUi.text(this, "Telegram: IMMORTAL_MGS", 14,
+                NativeUi.color(this, dark, "#2563EB", "#60A5FA"));
+        telegram.setOnClickListener(view -> openLink("https://t.me/IMMORTAL_MGS"));
+        content.addView(telegram);
+        TextView github = NativeUi.text(this, "GitHub", 14,
+                NativeUi.color(this, dark, "#2563EB", "#60A5FA"));
+        github.setOnClickListener(view -> openLink("https://github.com/nariman1988/.txt"));
+        content.addView(github);
+        scroll.addView(content, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        panel.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        return panel;
+    }
+
+    private void toggleSidebar() {
+        if (sidebarOpen) {
+            closeSidebar();
+            return;
+        }
+        sidebarOpen = true;
+        if (sidebarPanel != null) sidebarPanel.setVisibility(View.VISIBLE);
+        if (sidebarDim != null) sidebarDim.setVisibility(View.VISIBLE);
+    }
+
+    private void closeSidebar() {
+        sidebarOpen = false;
+        if (sidebarPanel != null) sidebarPanel.setVisibility(View.GONE);
+        if (sidebarDim != null) sidebarDim.setVisibility(View.GONE);
+    }
+
+    private void toggleTheme() {
+        dark = !dark;
+        VaultRepository.setDark(this, dark);
+        AppCompatDelegate.setDefaultNightMode(dark
+                ? AppCompatDelegate.MODE_NIGHT_YES : AppCompatDelegate.MODE_NIGHT_NO);
+        recreate();
+    }
+
+    private void openLink(String url) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+        } catch (Exception error) {
+            toast("No app available for this link");
+        }
+    }
+
+    private char randomCharacter(String characters) {
+        int value = VaultCrypto.randomBytes(1)[0] & 0xff;
+        return characters.charAt(value % characters.length());
+    }
+
+    private String randomString(int length, String characters) {
+        StringBuilder result = new StringBuilder();
+        for (int index = 0; index < length; index++) result.append(randomCharacter(characters));
+        return result.toString();
+    }
+
+    private String generateSidebarPassword(String reference, String preset) {
+        int length = 12;
+        int digits = 4;
+        int symbols = 1;
+        if ("weak".equals(preset)) { length = 8; digits = 0; symbols = 0; }
+        else if ("fair".equals(preset)) { length = 10; digits = 2; symbols = 0; }
+        else if ("strong".equals(preset)) { length = 16; digits = 6; symbols = 2; }
+        String clean = reference == null ? "" : reference.replaceAll("[^A-Za-z0-9]", "");
+        if (reference != null && reference.trim().length() > 0 && clean.length() == 0) {
+            throw new IllegalArgumentException("Use letters or numbers in the reference, or leave it blank.");
+        }
+        int baseLength = Math.max(1, length - digits - symbols);
+        StringBuilder base = new StringBuilder();
+        if (clean.length() == 0) {
+            base.append(randomString(baseLength, "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ"));
+        } else {
+            while (base.length() < baseLength) base.append(clean);
+            base.setLength(baseLength);
+            String value = base.toString();
+            base = new StringBuilder(Character.toUpperCase(value.charAt(0)) + value.substring(1).toLowerCase(Locale.US));
+        }
+        StringBuilder result = new StringBuilder(base);
+        result.append(randomString(digits, "23456789"));
+        result.append(randomString(symbols, "@#$%&*"));
+        return result.toString();
+    }
+
+    private String randomPassword(int length) {
+        return randomString(length, "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%&*");
+    }
+
+    private void showDetails(VaultEntry entry) {
+        if (entry == null) return;
+        screen = "details";
+        detailEntry = entry;
+        editingEntry = null;
+        closeSidebar();
+        root.removeAllViews();
+        LinearLayout content = screenContent();
+        LinearLayout head = NativeUi.row(this);
+        Button back = NativeUi.button(this, "← Back", false, dark);
+        back.setOnClickListener(view -> showMain());
+        head.addView(back);
+        Button edit = NativeUi.button(this, "Edit", true, dark);
+        edit.setOnClickListener(view -> showEditor(entry, "", ""));
+        head.addView(edit, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        content.addView(head);
+        content.addView(heading(entry.site, 28));
+        content.addView(muted(entry.url.length() == 0 ? "No URL saved" : entry.url));
+        content.addView(heading("Account label", 15));
+        content.addView(muted(entry.accountLabel.length() == 0 ? "No account label saved" : entry.accountLabel));
+
+        LinearLayout passwordBox = NativeUi.column(this);
+        NativeUi.padding(this, passwordBox, 16, 14);
+        passwordBox.setBackground(NativeUi.box(this, 16,
+                NativeUi.color(this, dark, "#EFF6FF", "#111C33"),
+                NativeUi.color(this, dark, "#BFDBFE", "#294466"), 1));
+        passwordBox.addView(heading("Password", 15));
+        boolean visible = visiblePasswords.contains(entry.id);
+        String displayed = visible ? entry.password : repeatDots(entry.password.length());
+        TextView password = NativeUi.text(this, displayed, 19,
+                NativeUi.color(this, dark, "#0F172A", "#E2E8F0"));
+        password.setTypeface(android.graphics.Typeface.MONOSPACE);
+        passwordBox.addView(password);
+        LinearLayout passwordActions = NativeUi.row(this);
+        Button show = NativeUi.button(this, visible ? "Hide" : "Show", false, dark);
+        show.setOnClickListener(view -> {
+            if (!visiblePasswords.add(entry.id)) visiblePasswords.remove(entry.id);
+            showDetails(entry);
+        });
+        Button copy = NativeUi.button(this, "Copy", true, dark);
+        copy.setOnClickListener(view -> copyText(entry.password, entry.site + " password"));
+        passwordActions.addView(show);
+        passwordActions.addView(copy);
+        passwordBox.addView(passwordActions);
+        content.addView(passwordBox);
+
+        content.addView(heading("Labels & other details", 17));
+        content.addView(muted("Hold a label row to rearrange it."));
+        RecyclerView fields = new RecyclerView(this);
+        fields.setLayoutManager(new LinearLayoutManager(this));
+        fields.setNestedScrollingEnabled(true);
+        FieldAdapter fieldAdapter = new FieldAdapter(entry.fields, false, dark, new FieldAdapter.Listener() {
+            @Override public void copy(String value, String label) { copyText(value, label); }
+            @Override public void changed() {}
+        });
+        fields.setAdapter(fieldAdapter);
+        final boolean[] fieldMoved = {false};
+        NativeReorder.attach(fields, fieldAdapter, new NativeReorder.Listener() {
+            @Override public void onMove(int from, int to) {
+                fieldMoved[0] = true;
+                fieldAdapter.moveItem(from, to);
+            }
+            @Override public void onDrop() {
+                if (fieldMoved[0]) {
+                    fieldMoved[0] = false;
+                    if (saveVault(false)) toast("Label order updated");
+                }
+            }
+        });
+        content.addView(fields, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, NativeUi.dp(this, 280)));
+        content.addView(heading("Notes", 17));
+        content.addView(muted(entry.notes.length() == 0 ? "No notes saved" : entry.notes));
+        setRoot(scrollContainer(content));
+    }
+
+    private static String repeatDots(int length) {
+        if (length <= 0) return "—";
+        StringBuilder result = new StringBuilder();
+        for (int index = 0; index < Math.min(length, 14); index++) result.append('•');
+        return result.toString();
+    }
+
+    private List<VaultEntry.Field> copyFields(List<VaultEntry.Field> source) {
+        List<VaultEntry.Field> result = new ArrayList<>();
+        for (VaultEntry.Field field : source) result.add(new VaultEntry.Field(field.label, field.value));
+        return result;
+    }
+
+    private void showEditor(VaultEntry entry, String reference, String passwordValue) {
+        screen = "editor";
+        editingEntry = entry;
+        closeSidebar();
+        root.removeAllViews();
+        LinearLayout content = screenContent();
+        content.addView(heading(entry == null ? "New Password" : "Edit Password", 27));
+        EditText site = NativeUi.input(this, "Website / App *", dark, false);
+        site.setText(entry == null ? reference : entry.site);
+        content.addView(site);
+        EditText account = NativeUi.input(this, "Account label", dark, false);
+        account.setText(entry == null ? "" : entry.accountLabel);
+        content.addView(account);
+        EditText url = NativeUi.input(this, "Website URL", dark, false);
+        url.setText(entry == null ? "" : entry.url);
+        content.addView(url);
+        EditText password = NativeUi.input(this, "Password *", dark, false);
+        password.setText(entry == null ? passwordValue : entry.password);
+        password.setInputType(android.text.InputType.TYPE_CLASS_TEXT |
+                android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
+        content.addView(password);
+        TextView strength = muted("");
+        content.addView(strength);
+        TextWatcher strengthWatcher = new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence text, int start, int before, int count) {
+                strength.setText(text.length() == 0 ? "Enter a password" : "Password strength: " + passwordStrength(text.toString()));
+            }
+            @Override public void afterTextChanged(Editable text) {}
+        };
+        password.addTextChangedListener(strengthWatcher);
+        strengthWatcher.onTextChanged(password.getText(), 0, 0, 0);
+        Button generate = NativeUi.button(this, "Generate strong password", false, dark);
+        generate.setOnClickListener(view -> {
+            password.setText(randomPassword(16));
+            toast("Strong password generated");
+        });
+        content.addView(generate);
+
+        content.addView(heading("Custom fields", 18));
+        content.addView(muted("Hold a row to rearrange labels; edit the inputs normally."));
+        List<VaultEntry.Field> editFields = entry == null ? new ArrayList<>() : copyFields(entry.fields);
+        if (editFields.isEmpty()) {
+            editFields.add(new VaultEntry.Field("Email", ""));
+            editFields.add(new VaultEntry.Field("Username", ""));
+        }
+        RecyclerView fields = new RecyclerView(this);
+        fields.setLayoutManager(new LinearLayoutManager(this));
+        FieldAdapter fieldAdapter = new FieldAdapter(editFields, true, dark, new FieldAdapter.Listener() {
+            @Override public void copy(String value, String label) {}
+            @Override public void changed() {}
+        });
+        fields.setAdapter(fieldAdapter);
+        NativeReorder.attach(fields, fieldAdapter, new NativeReorder.Listener() {
+            @Override public void onMove(int from, int to) { fieldAdapter.moveItem(from, to); }
+            @Override public void onDrop() {}
+        });
+        content.addView(fields, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, NativeUi.dp(this, 300)));
+        Button addField = NativeUi.button(this, "+ Add another field", false, dark);
+        addField.setOnClickListener(view -> fieldAdapter.addField());
+        content.addView(addField);
+        EditText notes = NativeUi.input(this, "Notes (optional)", dark, true);
+        notes.setText(entry == null ? "" : entry.notes);
+        content.addView(notes);
+
+        LinearLayout actions = NativeUi.row(this);
+        Button cancel = NativeUi.button(this, "Cancel", false, dark);
+        cancel.setOnClickListener(view -> {
+            if (detailEntry != null) showDetails(detailEntry);
+            else showMain();
+        });
+        actions.addView(cancel);
+        Button save = NativeUi.button(this, entry == null ? "Save Password" : "Save Changes", true, dark);
+        save.setOnClickListener(view -> saveEditedEntry(entry, site, account, url, password, notes, fieldAdapter));
+        actions.addView(save);
+        content.addView(actions);
+        setRoot(scrollContainer(content));
+    }
+
+    private String passwordStrength(String value) {
+        int score = 0;
+        if (value.length() >= 8) score++;
+        if (value.length() >= 12) score++;
+        if (value.matches(".*[A-Z].*") && value.matches(".*[a-z].*")) score++;
+        if (value.matches(".*[0-9].*")) score++;
+        if (value.matches(".*[^A-Za-z0-9].*")) score++;
+        if (score <= 1) return "Weak";
+        if (score == 2) return "Fair";
+        if (score == 3) return "Good";
+        return "Strong";
+    }
+
+    private void saveEditedEntry(VaultEntry entry, EditText site, EditText account, EditText url,
+                                 EditText password, EditText notes, FieldAdapter fieldAdapter) {
+        String siteValue = site.getText().toString().trim();
+        String passwordValue = password.getText().toString();
+        if (siteValue.length() == 0 || passwordValue.length() == 0) {
+            toast("Website / App and password are required");
+            return;
+        }
+        VaultEntry saved = entry;
+        if (saved == null) {
+            saved = new VaultEntry(siteValue, passwordValue);
+            entries.add(0, saved);
+        }
+        saved.site = siteValue;
+        saved.accountLabel = account.getText().toString().trim();
+        saved.url = url.getText().toString().trim();
+        saved.password = passwordValue;
+        saved.notes = notes.getText().toString().trim();
+        saved.updated = System.currentTimeMillis();
+        saved.fields.clear();
+        for (VaultEntry.Field field : fieldAdapter.getFields()) {
+            if (field.value.trim().length() > 0) {
+                saved.fields.add(new VaultEntry.Field(field.label, field.value.trim()));
             }
         }
-        // Never navigate the vault WebView to an external or file URL.
-        return true;
+        if (!saveVault(false)) {
+            toast("Could not save this password");
+            return;
+        }
+        toast(entry == null ? "Password saved" : "Password updated");
+        if (detailEntry != null) showDetails(saved);
+        else showMain();
+    }
+
+    private void confirmDelete(VaultEntry entry) {
+        new AlertDialog.Builder(this)
+                .setTitle("Delete this password?")
+                .setMessage(entry.site + "\nThis action cannot be undone.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Delete", (dialog, which) -> {
+                    entries.remove(entry);
+                    visiblePasswords.remove(entry.id);
+                    if (saveVault(false)) {
+                        toast("Deleted");
+                        showMain();
+                    }
+                })
+                .show();
+    }
+
+    private void showExportDialog() {
+        LinearLayout content = screenContent();
+        RadioGroup type = new RadioGroup(this);
+        RadioButton readable = new RadioButton(this);
+        readable.setId(View.generateViewId());
+        readable.setText("Readable text / JSON-compatible text");
+        readable.setChecked(true);
+        RadioButton encrypted = new RadioButton(this);
+        encrypted.setId(View.generateViewId());
+        encrypted.setText("Encrypted .txt");
+        type.addView(readable);
+        type.addView(encrypted);
+        content.addView(type);
+        EditText exportPassword = NativeUi.input(this, "Export password (required for encrypted)", dark, false);
+        exportPassword.setVisibility(View.GONE);
+        content.addView(exportPassword);
+        type.setOnCheckedChangeListener((group, checkedId) ->
+                exportPassword.setVisibility(checkedId == encrypted.getId() ? View.VISIBLE : View.GONE));
+        EditText output = NativeUi.input(this, "Export text", dark, true);
+        output.setText(VaultText.toReadableText(entries));
+        content.addView(output);
+        Button create = NativeUi.button(this, "Create export", true, dark);
+        Button copy = NativeUi.button(this, "Copy text", false, dark);
+        Button save = NativeUi.button(this, "Save .txt file", false, dark);
+        final String[] filename = {"txt-passwords.txt"};
+        create.setOnClickListener(view -> {
+            try {
+                String plain = VaultText.toReadableText(entries);
+                if (encrypted.isChecked()) {
+                    String password = exportPassword.getText().toString();
+                    if (password.length() < 8) throw new IllegalArgumentException("Use at least 8 characters for the export password.");
+                    output.setText(VaultText.encryptExport(plain, password).toString());
+                    filename[0] = "txt-passwords-encrypted.txt";
+                } else {
+                    output.setText(plain);
+                    filename[0] = "txt-passwords.txt";
+                }
+                pendingSaveContent = output.getText().toString();
+                pendingSaveName = filename[0];
+                toast("Export ready");
+            } catch (Exception error) {
+                toast(error.getMessage() == null ? "Could not create export" : error.getMessage());
+            }
+        });
+        copy.setOnClickListener(view -> copyText(output.getText().toString(), "Vault export"));
+        save.setOnClickListener(view -> {
+            pendingSaveContent = output.getText().toString();
+            pendingSaveName = filename[0];
+            launchSaveFile();
+        });
+        content.addView(create);
+        content.addView(copy);
+        content.addView(save);
+        new AlertDialog.Builder(this).setTitle("Export passwords").setView(scrollContainer(content))
+                .setNegativeButton("Close", null).show();
+    }
+
+    private void showImportDialog() {
+        LinearLayout content = screenContent();
+        importInput = NativeUi.input(this, "Paste readable text, JSON, or encrypted .txt", dark, true);
+        content.addView(importInput);
+        EditText password = NativeUi.input(this, "Password for encrypted import", dark, false);
+        content.addView(password);
+        Button choose = NativeUi.button(this, "Choose .txt / JSON file", false, dark);
+        choose.setOnClickListener(view -> launchImportFile());
+        content.addView(choose);
+        Button importButton = NativeUi.button(this, "Import passwords", true, dark);
+        importButton.setOnClickListener(view -> {
+            try {
+                List<VaultEntry> imported;
+                try {
+                    imported = VaultText.parse(importInput.getText().toString());
+                } catch (VaultText.EncryptedExportException encrypted) {
+                    String plain = VaultText.decryptExport(encrypted.record, password.getText().toString());
+                    imported = VaultText.parse(plain);
+                }
+                if (imported.isEmpty()) throw new IllegalArgumentException("No passwords were found.");
+                entries.addAll(0, imported);
+                if (!saveVault(false)) return;
+                toast("Imported " + imported.size() + " password(s)");
+                showMain();
+            } catch (Exception error) {
+                toast(error.getMessage() == null ? "Could not import this export" : error.getMessage());
+            }
+        });
+        content.addView(importButton);
+        new AlertDialog.Builder(this).setTitle("Import passwords").setView(scrollContainer(content))
+                .setNegativeButton("Cancel", null).show();
+    }
+
+    private void showSecurityDialog(boolean remove) {
+        LinearLayout content = screenContent();
+        EditText current = NativeUi.input(this, "Current master password", dark, false);
+        if (plainMode) current.setVisibility(View.GONE);
+        content.addView(current);
+        EditText next = NativeUi.input(this, remove ? "New password not required" : "New master password", dark, false);
+        if (remove) next.setVisibility(View.GONE);
+        else content.addView(next);
+        EditText confirmation = null;
+        if (!remove) {
+            confirmation = NativeUi.input(this, "Confirm new master password", dark, false);
+            content.addView(confirmation);
+        }
+        final EditText confirmed = confirmation;
+        Button action = NativeUi.button(this, remove ? "Remove master password" : "Change master password", true, dark);
+        action.setOnClickListener(view -> {
+            try {
+                if (!plainMode) {
+                    JSONObject record = VaultRepository.loadRecord(this);
+                    byte[] salt = VaultCrypto.decode(record.getString("salt"));
+                    SecretKey verified = VaultCrypto.deriveKey(current.getText().toString(), salt,
+                            record.optInt("iterations", VaultCrypto.PBKDF2_ITERATIONS));
+                    VaultRepository.decryptEntries(record, verified);
+                }
+                if (remove) {
+                    VaultRepository.saveRecord(this, VaultRepository.createRecord(entries, null, null,
+                            vaultIterations, true));
+                    plainMode = true;
+                    vaultKey = null;
+                    vaultSalt = null;
+                    toast("Master password removed");
+                } else {
+                    String nextValue = next.getText().toString();
+                    if (nextValue.length() < 8) throw new IllegalArgumentException("Use at least 8 characters.");
+                    if (!nextValue.equals(confirmed.getText().toString())) throw new IllegalArgumentException("Passwords do not match.");
+                    byte[] salt = VaultCrypto.randomBytes(16);
+                    SecretKey key = VaultCrypto.deriveKey(nextValue, salt, VaultCrypto.PBKDF2_ITERATIONS);
+                    VaultRepository.saveRecord(this, VaultRepository.createRecord(entries, key, salt,
+                            VaultCrypto.PBKDF2_ITERATIONS, false));
+                    vaultKey = key;
+                    vaultSalt = salt;
+                    vaultIterations = VaultCrypto.PBKDF2_ITERATIONS;
+                    plainMode = false;
+                    toast("Master password changed");
+                }
+                showMain();
+            } catch (Exception error) {
+                toast("Could not verify or update the master password");
+            }
+        });
+        content.addView(action);
+        new AlertDialog.Builder(this).setTitle(remove ? "Remove master password" : "Master password")
+                .setView(scrollContainer(content)).setNegativeButton("Cancel", null).show();
+    }
+
+    private void launchImportFile() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        try {
+            startActivityForResult(intent, REQUEST_IMPORT_FILE);
+        } catch (Exception error) {
+            toast("File picker unavailable");
+        }
+    }
+
+    private void launchSaveFile() {
+        if (pendingSaveContent == null) {
+            toast("Create an export first");
+            return;
+        }
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("text/plain");
+        intent.putExtra(Intent.EXTRA_TITLE, pendingSaveName == null ? "txt-passwords.txt" : pendingSaveName);
+        try {
+            startActivityForResult(intent, REQUEST_SAVE_FILE);
+        } catch (Exception error) {
+            toast("File picker unavailable — use Copy text");
+        }
+    }
+
+    private String readUri(Uri uri) throws IOException {
+        try (InputStream input = getContentResolver().openInputStream(uri)) {
+            if (input == null) throw new IOException("Could not open file");
+            ByteArrayOutputStream output = new ByteArrayOutputStream();
+            byte[] buffer = new byte[8192];
+            int count;
+            while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+            return new String(output.toByteArray(), StandardCharsets.UTF_8);
+        }
     }
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-
-        if (requestCode == REQUEST_IMPORT_FILE) {
-            ValueCallback<Uri[]> callback = importCallback;
-            importCallback = null;
-            if (callback == null) return;
-            if (resultCode != RESULT_OK || data == null) {
-                callback.onReceiveValue(null);
-                return;
-            }
-
-            List<Uri> uris = new ArrayList<>();
-            ClipData clipData = data.getClipData();
-            if (clipData != null) {
-                for (int index = 0; index < clipData.getItemCount(); index++) {
-                    Uri uri = clipData.getItemAt(index).getUri();
-                    if (uri != null) uris.add(uri);
-                }
-            }
-            if (uris.isEmpty() && data.getData() != null) uris.add(data.getData());
-            if (uris.isEmpty() && data.getDataString() != null) uris.add(Uri.parse(data.getDataString()));
-            callback.onReceiveValue(uris.isEmpty() ? null : uris.toArray(new Uri[0]));
-            return;
-        }
-
-        if (requestCode == REQUEST_SAVE_FILE) {
-            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
-                writePendingSave(data.getData());
-            } else {
-                clearPendingSave();
-                notifyWeb("Save canceled — use Copy text if needed");
-            }
-        }
-    }
-
-    private void writePendingSave(Uri uri) {
-        String content = pendingSaveContent == null ? "" : pendingSaveContent;
-        try (OutputStream output = getContentResolver().openOutputStream(uri)) {
-            if (output == null) throw new IOException("No output stream");
-            output.write(content.getBytes(StandardCharsets.UTF_8));
-            output.flush();
-            notifyWeb("File saved locally");
-        } catch (IOException | SecurityException error) {
-            notifyWeb("Could not save file — try again");
-        } finally {
-            clearPendingSave();
-        }
-    }
-
-    private void launchSaveFile(String filename, String content) {
-        pendingSaveName = safeFileName(filename);
-        pendingSaveContent = content == null ? "" : content;
-        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
-        intent.addCategory(Intent.CATEGORY_OPENABLE);
-        intent.setType("text/plain");
-        intent.putExtra(Intent.EXTRA_TITLE, pendingSaveName);
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
         try {
-            startActivityForResult(intent, REQUEST_SAVE_FILE);
+            if (requestCode == REQUEST_IMPORT_FILE && importInput != null) {
+                importInput.setText(readUri(data.getData()));
+                toast("File loaded — tap Import passwords");
+            } else if (requestCode == REQUEST_SAVE_FILE) {
+                try (OutputStream output = getContentResolver().openOutputStream(data.getData())) {
+                    if (output == null) throw new IOException("Could not open output");
+                    output.write((pendingSaveContent == null ? "" : pendingSaveContent).getBytes(StandardCharsets.UTF_8));
+                    output.flush();
+                }
+                toast("File saved locally");
+                pendingSaveContent = null;
+                pendingSaveName = null;
+            }
         } catch (Exception error) {
-            clearPendingSave();
-            notifyWeb("File picker unavailable — try again");
+            toast("Could not read or write the selected file");
         }
-    }
-
-    private String safeFileName(String filename) {
-        String name = filename == null ? "txt-passwords.txt" : filename.replaceAll("[^A-Za-z0-9._-]", "_");
-        if (name.length() == 0) name = "txt-passwords.txt";
-        String lowerName = name.toLowerCase(Locale.US);
-        if (!lowerName.endsWith(".txt")) name += ".txt";
-        return name;
-    }
-
-    private void clearPendingSave() {
-        pendingSaveName = null;
-        pendingSaveContent = null;
-    }
-
-    private void notifyWeb(String message) {
-        if (webView == null) return;
-        String script = "if (typeof showToast === 'function') { showToast(" + JSONObject.quote(message) + "); }";
-        webView.evaluateJavascript(script, null);
-    }
-
-    private void dispatchLifecycle(boolean visible) {
-        if (webView == null) return;
-        String script = visible
-                ? "if (typeof vaultUnlocked !== 'undefined' && vaultUnlocked && typeof handlePageShow === 'function') { handlePageShow({ persisted: true }); }"
-                : "if (typeof handlePageHide === 'function') { handlePageHide(); }";
-        webView.evaluateJavascript(script, null);
-    }
-
-    private void systemBack() {
-        super.onBackPressed();
     }
 
     @Override
     public void onBackPressed() {
-        if (webView == null) {
-            systemBack();
+        if (sidebarOpen) {
+            closeSidebar();
             return;
         }
-        webView.evaluateJavascript(
-                "typeof handleAndroidBack === 'function' ? handleAndroidBack() : false",
-                new ValueCallback<String>() {
-                    @Override
-                    public void onReceiveValue(String result) {
-                        if (!Boolean.parseBoolean(result) && !isFinishing()) systemBack();
-                    }
-                });
-    }
-
-    @Override
-    protected void onPause() {
-        dispatchLifecycle(false);
-        super.onPause();
-    }
-
-    @Override
-    protected void onResume() {
-        super.onResume();
-        dispatchLifecycle(true);
+        if ("editor".equals(screen)) {
+            if (detailEntry != null) showDetails(detailEntry);
+            else showMain();
+            return;
+        }
+        if ("details".equals(screen)) {
+            showMain();
+            return;
+        }
+        if ("main".equals(screen) && unlocked) {
+            lockVault();
+            return;
+        }
+        super.onBackPressed();
     }
 
     @Override
     protected void onDestroy() {
-        if (importCallback != null) {
-            importCallback.onReceiveValue(null);
-            importCallback = null;
-        }
-        clearPendingSave();
-        if (webView != null) {
-            webView.removeJavascriptInterface("AndroidVault");
-            webView.destroy();
-            webView = null;
-        }
+        vaultKey = null;
+        vaultSalt = null;
         super.onDestroy();
-    }
-
-    public class VaultBridge {
-        @JavascriptInterface
-        public void saveTextFile(final String filename, final String content) {
-            runOnUiThread(new Runnable() {
-                @Override
-                public void run() {
-                    launchSaveFile(filename, content);
-                }
-            });
-        }
     }
 }
