@@ -14,6 +14,9 @@ var textEncoder = new TextEncoder();
 var textDecoder = new TextDecoder();
 
 var entries = [];
+var entryReorderBusy = false;
+var entryFieldReorderBusy = false;
+var draggedEntryId = null;
 var editingId = null;
 var detailEntryId = null;
 var deleteEntryId = null;
@@ -814,16 +817,25 @@ function strength(pw) {
   return levels[Math.min(score, 4)];
 }
 
-function entryFieldsHtml(entry, includeCopy = false) {
+function entryFieldsHtml(entry, includeCopy = false, reorder = false) {
   if (!entry.fields.length) {
     return `<span class="detail-row"><span class="detail-label">Details</span><span class="detail-value empty">No additional fields</span></span>`;
   }
-  return entry.fields.map(field => `
+  return entry.fields.map((field, index) => `
     <span class="detail-row">
       <span class="detail-label">${escapeHtml(field.label)}</span>
       <span class="detail-value">${escapeHtml(field.value)}</span>
       ${includeCopy ? `<button class="copy-btn" type="button" onclick="event.stopPropagation();copyText('${escapeJs(field.value)}')" title="Copy">${icon('copy')} Copy</button>` : ''}
+      ${reorder ? `<span class="detail-reorder">
+        <button class="detail-move" type="button" onclick="event.stopPropagation();moveEntryField('${escapeJs(entry.id)}', ${index}, -1)" title="Move label up" aria-label="Move ${escapeHtml(field.label)} up">↑</button>
+        <button class="detail-move" type="button" onclick="event.stopPropagation();moveEntryField('${escapeJs(entry.id)}', ${index}, 1)" title="Move label down" aria-label="Move ${escapeHtml(field.label)} down">↓</button>
+      </span>` : ''}
     </span>`).join('');
+}
+
+function getVisibleEntries() {
+  const query = byId('searchInput').value.trim().toLowerCase();
+  return entries.filter(entry => !query || entry.site.toLowerCase().includes(query));
 }
 
 function render() {
@@ -831,14 +843,7 @@ function render() {
   const query = byId('searchInput').value.trim().toLowerCase();
   const list = byId('list');
   const empty = byId('emptyState');
-  const filtered = entries.filter(entry => {
-    if (!query) return true;
-    const haystack = (
-      entry.site + ' ' + entry.accountLabel + ' ' + entry.url + ' ' + entry.password + ' ' + entry.notes + ' ' +
-      entry.fields.map(field => field.label + ' ' + field.value).join(' ')
-    ).toLowerCase();
-    return haystack.includes(query);
-  });
+  const filtered = getVisibleEntries();
 
   byId('countText').textContent = entries.length === 0
     ? '0 saved'
@@ -865,14 +870,17 @@ function render() {
     const fieldsHtml = entryFieldsHtml(entry);
 
     return `
-    <article class="card" style="animation-delay:${index * 60}ms">
+    <article class="card" data-entry-id="${escapeHtml(entry.id)}" style="animation-delay:${index * 60}ms">
       <div class="card-head">
+        <span class="drag-handle" draggable="true" data-drag-handle role="button" tabindex="0" aria-label="Drag or use arrow keys to reorder ${escapeHtml(entry.site)}" title="Drag to rearrange">↕</span>
         <button class="avatar avatar-trigger" type="button" onclick="openEntryDetails('${escapeJs(entry.id)}')" aria-label="Open details for ${escapeHtml(entry.site)}" title="Open full details">${escapeHtml(initial)}</button>
         <div class="card-title">
           <h3>${escapeHtml(entry.site)}</h3>
           <span>${escapeHtml(entry.url)}</span>
         </div>
         <div class="card-actions">
+          <button class="mini-btn reorder-btn" type="button" data-move-entry="-1" title="Move up" aria-label="Move ${escapeHtml(entry.site)} up">↑</button>
+          <button class="mini-btn reorder-btn" type="button" data-move-entry="1" title="Move down" aria-label="Move ${escapeHtml(entry.site)} down">↓</button>
           <button class="mini-btn" type="button" onclick="openEdit('${escapeJs(entry.id)}')" title="Edit">${icon('edit')}</button>
           <button class="mini-btn danger" type="button" onclick="deleteEntry('${escapeJs(entry.id)}')" title="Delete">${icon('trash')}</button>
         </div>
@@ -958,7 +966,7 @@ function renderEntryDetails() {
         <button class="ps-btn copy" type="button" onclick="copyText('${escapeJs(entry.password)}')">${icon('copy')} Copy</button>
       </div>
     </section>
-    <section class="detail-panel"><h3>Labels &amp; other details</h3><div class="details-list detail-full-fields">${entryFieldsHtml(entry, true)}</div></section>
+    <section class="detail-panel"><h3>Labels &amp; other details</h3><div class="details-list detail-full-fields">${entryFieldsHtml(entry, true, true)}</div></section>
     <section class="detail-panel detail-notes-panel"><h3>Notes</h3><p class="detail-notes ${entry.notes ? '' : 'empty'}">${entry.notes ? escapeHtml(entry.notes).replace(/\n/g, '<br>') : 'No notes saved'}</p></section>
     <div class="detail-meta">Updated ${date}</div>`;
 }
@@ -1043,6 +1051,65 @@ function showToast(message) {
   toast.classList.remove('hidden');
   clearTimeout(toast._hideTimer);
   toast._hideTimer = setTimeout(() => toast.classList.add('hidden'), 1800);
+}
+
+async function reorderEntries(sourceId, targetId, after) {
+  if (entryReorderBusy || sourceId === targetId) return;
+  const source = entries.find(item => item.id === sourceId);
+  const target = entries.find(item => item.id === targetId);
+  if (!source || !target) return;
+  const previousEntries = entries;
+  const nextEntries = entries.filter(item => item.id !== sourceId);
+  const targetIndex = nextEntries.findIndex(item => item.id === targetId);
+  if (targetIndex < 0) return;
+  nextEntries.splice(targetIndex + (after ? 1 : 0), 0, source);
+  entries = nextEntries;
+  entryReorderBusy = true;
+  try {
+    await save();
+    render();
+    showToast('Password order updated');
+  } catch (error) {
+    entries = previousEntries;
+    render();
+    showToast('Could not reorder passwords. Please try again.');
+  } finally {
+    entryReorderBusy = false;
+  }
+}
+
+function moveEntry(id, direction) {
+  const visible = getVisibleEntries();
+  const index = visible.findIndex(item => item.id === id);
+  if (index < 0) return;
+  const target = visible[index + direction];
+  if (!target) return;
+  return reorderEntries(id, target.id, direction > 0);
+}
+
+async function moveEntryField(id, index, direction) {
+  if (entryFieldReorderBusy) return;
+  const entry = entries.find(item => item.id === id);
+  const targetIndex = index + direction;
+  if (!entry || targetIndex < 0 || targetIndex >= entry.fields.length) return;
+  const previousEntries = entries;
+  const fields = [...entry.fields];
+  [fields[index], fields[targetIndex]] = [fields[targetIndex], fields[index]];
+  entries = entries.map(item => item.id === id ? { ...item, fields } : item);
+  entryFieldReorderBusy = true;
+  try {
+    await save();
+    render();
+    if (detailEntryId === id) renderEntryDetails();
+    showToast('Label order updated');
+  } catch (error) {
+    entries = previousEntries;
+    render();
+    if (detailEntryId === id) renderEntryDetails();
+    showToast('Could not reorder labels. Please try again.');
+  } finally {
+    entryFieldReorderBusy = false;
+  }
 }
 
 function deleteEntry(id) {
@@ -1148,13 +1215,26 @@ function closeModal() {
   byId('modalOverlay').classList.add('hidden');
 }
 
+function moveFieldRow(button, direction) {
+  const row = button.closest('.field-row');
+  if (!row) return;
+  const sibling = direction < 0 ? row.previousElementSibling : row.nextElementSibling;
+  if (!sibling) return;
+  if (direction < 0) row.parentElement.insertBefore(row, sibling);
+  else row.parentElement.insertBefore(sibling, row);
+}
+
 function addFieldRow(label = '', value = '') {
   const row = document.createElement('div');
   row.className = 'field-row';
   row.innerHTML = `
     <input class="input field-label-input" placeholder="Label" value="${escapeHtml(label)}">
     <input class="input field-value-input" placeholder="Value" value="${escapeHtml(value)}">
-    <button class="remove-field" type="button" onclick="this.parentElement.remove()" title="Remove">${icon('close')}</button>`;
+    <div class="field-row-actions">
+      <button class="field-move" type="button" data-field-move="-1" onclick="moveFieldRow(this, -1)" title="Move field up" aria-label="Move field up">↑</button>
+      <button class="field-move" type="button" data-field-move="1" onclick="moveFieldRow(this, 1)" title="Move field down" aria-label="Move field down">↓</button>
+      <button class="remove-field" type="button" onclick="this.closest('.field-row').remove()" title="Remove" aria-label="Remove field">${icon('close')}</button>
+    </div>`;
   byId('fieldsList').appendChild(row);
 }
 
@@ -1226,6 +1306,70 @@ function updateStrength() {
 
 // EVENTS
 byId('addBtnTop').addEventListener('click', openAdd);
+
+function clearDragState() {
+  draggedEntryId = null;
+  byId('list').querySelectorAll('.dragging, .drag-before, .drag-after').forEach(card => {
+    card.classList.remove('dragging', 'drag-before', 'drag-after');
+  });
+}
+
+byId('list').addEventListener('click', event => {
+  const button = event.target.closest('[data-move-entry]');
+  if (!button) return;
+  const card = button.closest('.card');
+  if (!card) return;
+  event.preventDefault();
+  event.stopPropagation();
+  moveEntry(card.dataset.entryId, Number(button.dataset.moveEntry));
+});
+
+byId('list').addEventListener('dragstart', event => {
+  const handle = event.target.closest('[data-drag-handle]');
+  if (!handle || !vaultUnlocked || entryReorderBusy) {
+    event.preventDefault();
+    return;
+  }
+  const card = handle.closest('.card');
+  if (!card) return;
+  draggedEntryId = card.dataset.entryId;
+  card.classList.add('dragging');
+  if (event.dataTransfer) {
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', draggedEntryId);
+  }
+});
+
+byId('list').addEventListener('dragover', event => {
+  const card = event.target.closest('.card');
+  if (!card || !draggedEntryId || card.dataset.entryId === draggedEntryId) return;
+  event.preventDefault();
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+  const bounds = card.getBoundingClientRect();
+  const after = event.clientY >= bounds.top + bounds.height / 2;
+  card.classList.toggle('drag-before', !after);
+  card.classList.toggle('drag-after', after);
+});
+
+byId('list').addEventListener('drop', event => {
+  const card = event.target.closest('.card');
+  if (!card || !draggedEntryId) return;
+  event.preventDefault();
+  const sourceId = draggedEntryId;
+  const targetId = card.dataset.entryId;
+  const after = card.classList.contains('drag-after');
+  clearDragState();
+  if (sourceId !== targetId) reorderEntries(sourceId, targetId, after);
+});
+byId('list').addEventListener('dragend', clearDragState);
+byId('list').addEventListener('keydown', event => {
+  const handle = event.target.closest('[data-drag-handle]');
+  if (!handle || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;
+  event.preventDefault();
+  const card = handle.closest('.card');
+  if (card) moveEntry(card.dataset.entryId, event.key === 'ArrowUp' ? -1 : 1);
+});
+
 var searchInput = byId('searchInput');
 var clearSearchBtn = byId('clearSearchBtn');
 searchInput.addEventListener('input', () => {

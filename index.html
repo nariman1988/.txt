@@ -21,7 +21,7 @@
 <title>.txt</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=19">
+<link rel="stylesheet" href="styles.css?v=20">
 </head>
 <body>
 
@@ -56,7 +56,7 @@
 
       <div class="search-wrap">
         <span class="search-icon"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle fill="none" cx="11" cy="11" r="7" stroke="currentColor"/><path fill="none" d="M21 21l-4.3-4.3" stroke="currentColor"/></svg></span>
-        <input id="searchInput" type="text" placeholder="Search website, account label, email…" autocomplete="off">
+        <input id="searchInput" type="text" placeholder="Search website / app…" aria-label="Search website / app" autocomplete="off">
         <button class="search-clear" id="clearSearchBtn" type="button" title="Clear search" aria-label="Clear search"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
       </div>
 
@@ -224,6 +224,29 @@
       <svg class="icon theme-icon theme-icon-sun" width="19" height="19" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.66 6.34l1.41-1.41"/></svg>
       <span class="theme-toggle-label">Dark mode</span>
     </button>
+    <div class="sidebar-section-label">Password generator</div>
+    <div class="sidebar-generator">
+      <label class="field-label" for="sidebarPasswordReference">Password reference</label>
+      <input id="sidebarPasswordReference" class="input" type="text" placeholder="e.g. Nariman" autocomplete="off">
+      <label class="field-label" for="sidebarPasswordStrength">Strength preset</label>
+      <select id="sidebarPasswordStrength" class="input">
+        <option value="weak">Weak</option>
+        <option value="fair">Fair</option>
+        <option value="good" selected>Good</option>
+        <option value="strong">Strong</option>
+      </select>
+      <button class="sidebar-item sidebar-generate-btn" id="sidebarGeneratePasswordBtn" type="button">Generate password</button>
+      <p class="sidebar-generator-hint">The reference fills Website / App in the add form. You can edit it and add other labels.</p>
+      <p class="auth-error hidden" id="sidebarGeneratorError" role="alert"></p>
+      <div id="sidebarGeneratedPasswordWrap" class="hidden" aria-live="polite">
+        <label class="field-label" for="sidebarGeneratedPassword">Generated password</label>
+        <input id="sidebarGeneratedPassword" class="input sidebar-generated-password" type="text" readonly aria-label="Generated password">
+        <div class="sidebar-generator-actions">
+          <button class="btn ghost" id="sidebarCopyPasswordBtn" type="button">Copy</button>
+          <button class="btn primary" id="sidebarAddPasswordBtn" type="button">Add password</button>
+        </div>
+      </div>
+    </div>
     <div class="sidebar-section-label">Security</div>
     <button class="sidebar-item" id="sidebarChangePasswordBtn" type="button">Change master password</button>
     <button class="sidebar-item" id="sidebarRemovePasswordBtn" type="button">Remove master password</button>
@@ -369,7 +392,7 @@
 <!-- TOAST -->
 <div id="toast" class="toast hidden" role="status">Copied!</div>
 
-<script src="app.js?v=19"></script>
-<script src="features.js?v=10"></script>
+<script src="app.js?v=20"></script>
+<script src="features.js?v=11"></script>
 </body>
 </html>
