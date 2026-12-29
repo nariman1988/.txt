@@ -7,6 +7,7 @@ import android.content.ClipData;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
+import android.util.Base64;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -42,7 +43,7 @@ public class MainActivity extends Activity {
     private WebViewAssetLoader assetLoader;
     private ValueCallback<Uri[]> importCallback;
     private String pendingSaveName;
-    private String pendingSaveContent;
+    private byte[] pendingSaveContent;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -182,38 +183,43 @@ public class MainActivity extends Activity {
     }
 
     private void writePendingSave(Uri uri) {
-        String content = pendingSaveContent == null ? "" : pendingSaveContent;
+        byte[] content = pendingSaveContent == null ? new byte[0] : pendingSaveContent;
         try (OutputStream output = getContentResolver().openOutputStream(uri)) {
             if (output == null) throw new IOException("No output stream");
-            output.write(content.getBytes(StandardCharsets.UTF_8));
+            output.write(content);
             output.flush();
             notifyWeb("File saved locally");
         } catch (IOException | SecurityException error) {
-            notifyWeb("Could not save file — use Copy text");
+            notifyWeb("Could not save file — try again");
         } finally {
             clearPendingSave();
         }
     }
 
     private void launchSaveFile(String filename, String content) {
+        launchSaveFile(filename, content == null ? new byte[0] : content.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private void launchSaveFile(String filename, byte[] content) {
         pendingSaveName = safeFileName(filename);
-        pendingSaveContent = content == null ? "" : content;
+        pendingSaveContent = content == null ? new byte[0] : content;
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
-        intent.setType("text/plain");
+        intent.setType(pendingSaveName.toLowerCase(Locale.US).endsWith(".zip") ? "application/zip" : "text/plain");
         intent.putExtra(Intent.EXTRA_TITLE, pendingSaveName);
         try {
             startActivityForResult(intent, REQUEST_SAVE_FILE);
         } catch (Exception error) {
             clearPendingSave();
-            notifyWeb("File picker unavailable — use Copy text");
+            notifyWeb("File picker unavailable — try again");
         }
     }
 
     private String safeFileName(String filename) {
         String name = filename == null ? "txt-passwords.txt" : filename.replaceAll("[^A-Za-z0-9._-]", "_");
         if (name.length() == 0) name = "txt-passwords.txt";
-        if (!name.toLowerCase(Locale.US).endsWith(".txt")) name += ".txt";
+        String lowerName = name.toLowerCase(Locale.US);
+        if (!lowerName.endsWith(".txt") && !lowerName.endsWith(".zip")) name += ".txt";
         return name;
     }
 
@@ -290,6 +296,21 @@ public class MainActivity extends Activity {
                 @Override
                 public void run() {
                     launchSaveFile(filename, content);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void saveBinaryFile(final String filename, final String base64Content) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        byte[] content = Base64.decode(base64Content == null ? "" : base64Content, Base64.DEFAULT);
+                        launchSaveFile(filename, content);
+                    } catch (IllegalArgumentException error) {
+                        notifyWeb("Could not encode file — try again");
+                    }
                 }
             });
         }

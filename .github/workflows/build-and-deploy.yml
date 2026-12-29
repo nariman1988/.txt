@@ -25,11 +25,12 @@ jobs:
       - name: Validate app files
         run: |
           set -euo pipefail
-          for file in index.html app.js features.js styles.css; do
+          for file in index.html app.js features.js styles.css vendor/zip.min.js; do
             test -s "$file"
           done
           node --check app.js
           node --check features.js
+          node --check vendor/zip.min.js
           grep -q 'id="exportDownloadBtn"' index.html
           grep -q 'id="importFile"' index.html
 
@@ -37,8 +38,9 @@ jobs:
         run: |
           set -euo pipefail
           rm -rf public
-          mkdir -p public
+          mkdir -p public/vendor
           cp index.html app.js features.js styles.css public/
+          cp vendor/zip.min.js vendor/zip.LICENSE public/vendor/
           touch public/.nojekyll
 
       - name: Upload Pages artifact

@@ -199,7 +199,8 @@
       </div>
       <div class="modal-single">
         <div class="choice-group">
-          <label><input type="radio" name="exportType" value="encrypted"> Encrypted — same app only</label>
+          <label><input type="radio" name="exportType" value="encrypted"> Encrypted .txt — this app only</label>
+          <label><input type="radio" name="exportType" value="encryptedZip"> Encrypted ZIP — AES-256 password</label>
           <label><input type="radio" name="exportType" value="decrypted" checked> Decrypted — readable text</label>
         </div>
         <div id="exportPasswordWrap" class="auth-input-wrap">
@@ -208,13 +209,13 @@
         </div>
         <p class="export-info" id="exportInfo">Decrypted .txt: Site -&gt; password, with optional indented Account, Email, Username, and Notes lines.</p>
         <div id="exportOutputWrap" class="hidden">
-          <label class="field-label" for="exportOutput">Export text — copy or download</label>
+          <label class="field-label" id="exportOutputLabel" for="exportOutput">Export text — copy or download</label>
           <textarea id="exportOutput" class="input export-text" rows="8" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="Your export will appear here"></textarea>
           <div class="export-actions">
             <button class="btn ghost" id="exportCopyBtn" type="button">Copy text</button>
             <a class="btn primary" id="exportDownloadBtn" href="#" download aria-disabled="true">Download file</a>
           </div>
-          <p class="export-copy-hint">The file is created locally on your device — no online storage. If your preview blocks Download, use Copy text and save the pasted text as a .txt file.</p>
+          <p class="export-copy-hint" id="exportCopyHint">The file is created locally on your device — no online storage. If your preview blocks Download, use Copy text and save the pasted text as a .txt file.</p>
         </div>
         <p class="auth-error hidden" id="exportError" role="alert"></p>
       </div>
@@ -236,10 +237,10 @@
         <label class="field-label" for="importText">Paste export text</label>
         <textarea id="importText" class="input export-text" rows="6" placeholder="Paste a decrypted or encrypted .txt export here"></textarea>
         <label class="field-label import-text-label" for="importFile">Or choose an export file</label>
-        <input id="importFile" class="input" type="file" accept=".txt,.json,text/plain,application/json">
-        <p class="export-info" id="importInfo">Paste readable text or an encrypted export. Text looks like Site -&gt; password with optional indented details.</p>
+        <input id="importFile" class="input" type="file" accept=".txt,.json,.zip,text/plain,application/json,application/zip,application/x-zip-compressed">
+        <p class="export-info" id="importInfo">Paste readable text or choose a .txt, .json, or password-protected .zip export. Text looks like Site -&gt; password with optional indented details.</p>
         <div id="importPasswordWrap" class="auth-input-wrap hidden">
-          <input id="importPassword" class="input" type="password" placeholder="Export password" aria-label="Export password" autocomplete="current-password">
+          <input id="importPassword" class="input" type="password" placeholder="Export or ZIP password" aria-label="Export or ZIP password" autocomplete="current-password">
           <button class="auth-show-btn" id="importShowBtn" type="button">Show</button>
         </div>
         <p class="auth-error hidden" id="importError" role="alert"></p>
@@ -320,7 +321,8 @@
 <!-- TOAST -->
 <div id="toast" class="toast hidden" role="status">Copied!</div>
 
+<script src="vendor/zip.min.js?v=1"></script>
 <script src="app.js?v=16"></script>
-<script src="features.js?v=8"></script>
+<script src="features.js?v=9"></script>
 </body>
 </html>
