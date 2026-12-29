@@ -26,6 +26,7 @@ import android.widget.Toast;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.app.AppCompatDelegate;
+import androidx.recyclerview.widget.ItemTouchHelper;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -63,6 +64,7 @@ public class MainActivity extends AppCompatActivity {
     private VaultEntry detailEntry;
     private VaultEntry editingEntry;
     private EntryAdapter entryAdapter;
+    private ItemTouchHelper entryTouchHelper;
     private RecyclerView entryList;
     private TextView emptyView;
     private View sidebarPanel;
@@ -85,6 +87,17 @@ public class MainActivity extends AppCompatActivity {
             if (!visiblePasswords.add(entry.id)) visiblePasswords.remove(entry.id);
             if (entryAdapter != null) entryAdapter.notifyDataSetChanged();
         }
+        @Override public void drag(EntryAdapter.Holder holder) {
+            if (entryTouchHelper != null) entryTouchHelper.startDrag(holder);
+        }
+        @Override public boolean fieldOrderChanged(VaultEntry entry) {
+            if (saveVault(false)) {
+                toast("Label order updated");
+                return true;
+            }
+            toast("Could not save label order");
+            return false;
+        }
     };
 
     @Override
@@ -101,12 +114,9 @@ public class MainActivity extends AppCompatActivity {
             JSONObject record = VaultRepository.loadRecord(this);
             if (record == null) {
                 showSetup();
-            } else if ("plain".equals(record.optString("mode"))) {
-                entries.addAll(VaultRepository.plainEntries(record));
-                plainMode = true;
-                unlocked = true;
-                showMain();
             } else {
+                // Never restore plaintext entries into memory before the user
+                // has explicitly opened the vault, including password-free ones.
                 showUnlock(record);
             }
         } catch (Exception error) {
@@ -380,13 +390,13 @@ public class MainActivity extends AppCompatActivity {
         List<VaultEntry> visible = filteredEntries();
         entryAdapter = new EntryAdapter(visible, visiblePasswords, dark, entryListener);
         entryList.setAdapter(entryAdapter);
-        NativeReorder.attach(entryList, entryAdapter, new NativeReorder.Listener() {
+        entryTouchHelper = NativeReorder.attach(entryList, entryAdapter, new NativeReorder.Listener() {
             @Override public void onMove(int from, int to) {
                 if (orderBeforeDrag == null) orderBeforeDrag = new ArrayList<>(entries);
                 entryAdapter.moveItem(from, to);
             }
             @Override public void onDrop() { persistEntryOrder(); }
-        });
+        }, false);
         listContainer.addView(entryList, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         emptyView = NativeUi.text(this, "", 17,
@@ -729,15 +739,29 @@ public class MainActivity extends AppCompatActivity {
         });
         fields.setAdapter(fieldAdapter);
         final boolean[] fieldMoved = {false};
+        final List<List<VaultEntry.Field>> fieldOrderBeforeDrag = new ArrayList<>();
         NativeReorder.attach(fields, fieldAdapter, new NativeReorder.Listener() {
             @Override public void onMove(int from, int to) {
+                if (fieldOrderBeforeDrag.isEmpty()) fieldOrderBeforeDrag.add(copyFields(entry.fields));
                 fieldMoved[0] = true;
                 fieldAdapter.moveItem(from, to);
             }
             @Override public void onDrop() {
-                if (fieldMoved[0]) {
-                    fieldMoved[0] = false;
-                    if (saveVault(false)) toast("Label order updated");
+                if (!fieldMoved[0]) {
+                    fieldOrderBeforeDrag.clear();
+                    return;
+                }
+                List<VaultEntry.Field> previous = fieldOrderBeforeDrag.isEmpty()
+                        ? copyFields(entry.fields) : fieldOrderBeforeDrag.remove(0);
+                fieldMoved[0] = false;
+                fieldOrderBeforeDrag.clear();
+                if (saveVault(false)) {
+                    toast("Label order updated");
+                } else {
+                    entry.fields.clear();
+                    entry.fields.addAll(previous);
+                    fieldAdapter.notifyDataSetChanged();
+                    toast("Could not save label order");
                 }
             }
         });
@@ -759,6 +783,17 @@ public class MainActivity extends AppCompatActivity {
         List<VaultEntry.Field> result = new ArrayList<>();
         for (VaultEntry.Field field : source) result.add(new VaultEntry.Field(field.label, field.value));
         return result;
+    }
+
+    private VaultEntry copyEntry(VaultEntry source) {
+        VaultEntry copy = new VaultEntry(source.site, source.password);
+        copy.id = source.id;
+        copy.accountLabel = source.accountLabel;
+        copy.url = source.url;
+        copy.notes = source.notes;
+        copy.updated = source.updated;
+        copy.fields.addAll(copyFields(source.fields));
+        return copy;
     }
 
     private void showEditor(VaultEntry entry, String reference, String passwordValue) {
@@ -862,11 +897,10 @@ public class MainActivity extends AppCompatActivity {
             toast("Website / App and password are required");
             return;
         }
-        VaultEntry saved = entry;
-        if (saved == null) {
-            saved = new VaultEntry(siteValue, passwordValue);
-            entries.add(0, saved);
-        }
+
+        // Build a candidate without mutating the saved object. If Android
+        // storage rejects the write, the original entry remains intact.
+        VaultEntry saved = entry == null ? new VaultEntry(siteValue, passwordValue) : copyEntry(entry);
         saved.site = siteValue;
         saved.accountLabel = account.getText().toString().trim();
         saved.url = url.getText().toString().trim();
@@ -879,13 +913,33 @@ public class MainActivity extends AppCompatActivity {
                 saved.fields.add(new VaultEntry.Field(field.label, field.value.trim()));
             }
         }
+
+        List<VaultEntry> previous = new ArrayList<>(entries);
+        if (entry == null) {
+            entries.add(0, saved);
+        } else {
+            int index = entries.indexOf(entry);
+            if (index < 0) {
+                toast("This password is no longer in the vault");
+                showMain();
+                return;
+            }
+            entries.set(index, saved);
+        }
         if (!saveVault(false)) {
+            entries.clear();
+            entries.addAll(previous);
+            if (entryAdapter != null) filterVisibleEntries();
             toast("Could not save this password");
             return;
         }
         toast(entry == null ? "Password saved" : "Password updated");
-        if (detailEntry != null) showDetails(saved);
-        else showMain();
+        if (detailEntry != null) {
+            detailEntry = saved;
+            showDetails(saved);
+        } else {
+            showMain();
+        }
     }
 
     private void confirmDelete(VaultEntry entry) {
@@ -894,11 +948,17 @@ public class MainActivity extends AppCompatActivity {
                 .setMessage(entry.site + "\nThis action cannot be undone.")
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Delete", (dialog, which) -> {
+                    List<VaultEntry> previous = new ArrayList<>(entries);
                     entries.remove(entry);
                     visiblePasswords.remove(entry.id);
                     if (saveVault(false)) {
                         toast("Deleted");
                         showMain();
+                    } else {
+                        entries.clear();
+                        entries.addAll(previous);
+                        if (entryAdapter != null) filterVisibleEntries();
+                        toast("Could not delete this password");
                     }
                 })
                 .show();
@@ -906,29 +966,68 @@ public class MainActivity extends AppCompatActivity {
 
     private void showExportDialog() {
         LinearLayout content = screenContent();
+        content.addView(muted("Choose a format, create the export, then copy it or save it with Android."));
         RadioGroup type = new RadioGroup(this);
+        type.setOrientation(LinearLayout.VERTICAL);
         RadioButton readable = new RadioButton(this);
         readable.setId(View.generateViewId());
-        readable.setText("Readable text / JSON-compatible text");
+        readable.setText("Readable text (.txt)");
         readable.setChecked(true);
+        RadioButton json = new RadioButton(this);
+        json.setId(View.generateViewId());
+        json.setText("JSON (.json)");
         RadioButton encrypted = new RadioButton(this);
         encrypted.setId(View.generateViewId());
         encrypted.setText("Encrypted .txt");
         type.addView(readable);
+        type.addView(json);
         type.addView(encrypted);
         content.addView(type);
         EditText exportPassword = NativeUi.input(this, "Export password (required for encrypted)", dark, false);
+        exportPassword.setInputType(android.text.InputType.TYPE_CLASS_TEXT |
+                android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
         exportPassword.setVisibility(View.GONE);
         content.addView(exportPassword);
-        type.setOnCheckedChangeListener((group, checkedId) ->
-                exportPassword.setVisibility(checkedId == encrypted.getId() ? View.VISIBLE : View.GONE));
-        EditText output = NativeUi.input(this, "Export text", dark, true);
-        output.setText(VaultText.toReadableText(entries));
+
+        // This is deliberately a non-selectable TextView. Copy is provided by
+        // a button; no browser-style export textarea/selection exception is needed.
+        TextView output = NativeUi.text(this, VaultText.toReadableText(entries), 14,
+                NativeUi.color(this, dark, "#0F172A", "#E2E8F0"));
+        output.setTypeface(android.graphics.Typeface.MONOSPACE);
+        output.setBackground(NativeUi.box(this, 12,
+                NativeUi.color(this, dark, "#F8FAFC", "#0F172A"),
+                NativeUi.color(this, dark, "#CBD5E1", "#334155"), 1));
+        NativeUi.padding(this, output, 14, 12);
         content.addView(output);
         Button create = NativeUi.button(this, "Create export", true, dark);
         Button copy = NativeUi.button(this, "Copy text", false, dark);
-        Button save = NativeUi.button(this, "Save .txt file", false, dark);
+        Button save = NativeUi.button(this, "Save file", false, dark);
+        copy.setEnabled(false);
+        save.setEnabled(false);
         final String[] filename = {"txt-passwords.txt"};
+
+        type.setOnCheckedChangeListener((group, checkedId) -> {
+            exportPassword.setVisibility(checkedId == encrypted.getId() ? View.VISIBLE : View.GONE);
+            pendingSaveContent = null;
+            pendingSaveName = null;
+            copy.setEnabled(false);
+            save.setEnabled(false);
+            try {
+                if (encrypted.isChecked()) {
+                    filename[0] = "txt-passwords-encrypted.txt";
+                    output.setText("Choose an export password and tap Create export.");
+                } else if (json.isChecked()) {
+                    filename[0] = "txt-passwords.json";
+                    output.setText(VaultText.toJson(entries));
+                } else {
+                    filename[0] = "txt-passwords.txt";
+                    output.setText(VaultText.toReadableText(entries));
+                }
+            } catch (Exception error) {
+                output.setText("");
+                toast(error.getMessage() == null ? "Could not preview this export" : error.getMessage());
+            }
+        });
         create.setOnClickListener(view -> {
             try {
                 String plain = VaultText.toReadableText(entries);
@@ -937,21 +1036,34 @@ public class MainActivity extends AppCompatActivity {
                     if (password.length() < 8) throw new IllegalArgumentException("Use at least 8 characters for the export password.");
                     output.setText(VaultText.encryptExport(plain, password).toString());
                     filename[0] = "txt-passwords-encrypted.txt";
+                } else if (json.isChecked()) {
+                    output.setText(VaultText.toJson(entries));
+                    filename[0] = "txt-passwords.json";
                 } else {
                     output.setText(plain);
                     filename[0] = "txt-passwords.txt";
                 }
                 pendingSaveContent = output.getText().toString();
                 pendingSaveName = filename[0];
+                copy.setEnabled(true);
+                save.setEnabled(true);
                 toast("Export ready");
             } catch (Exception error) {
+                pendingSaveContent = null;
+                pendingSaveName = null;
+                copy.setEnabled(false);
+                save.setEnabled(false);
                 toast(error.getMessage() == null ? "Could not create export" : error.getMessage());
             }
         });
-        copy.setOnClickListener(view -> copyText(output.getText().toString(), "Vault export"));
+        copy.setOnClickListener(view -> {
+            if (pendingSaveContent != null) copyText(pendingSaveContent, "Vault export");
+        });
         save.setOnClickListener(view -> {
-            pendingSaveContent = output.getText().toString();
-            pendingSaveName = filename[0];
+            if (pendingSaveContent == null) {
+                toast("Create an export first");
+                return;
+            }
             launchSaveFile();
         });
         content.addView(create);
@@ -981,8 +1093,14 @@ public class MainActivity extends AppCompatActivity {
                     imported = VaultText.parse(plain);
                 }
                 if (imported.isEmpty()) throw new IllegalArgumentException("No passwords were found.");
+                List<VaultEntry> previous = new ArrayList<>(entries);
                 entries.addAll(0, imported);
-                if (!saveVault(false)) return;
+                if (!saveVault(false)) {
+                    entries.clear();
+                    entries.addAll(previous);
+                    if (entryAdapter != null) filterVisibleEntries();
+                    return;
+                }
                 toast("Imported " + imported.size() + " password(s)");
                 showMain();
             } catch (Exception error) {
@@ -1067,8 +1185,9 @@ public class MainActivity extends AppCompatActivity {
         }
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
-        intent.setType("text/plain");
-        intent.putExtra(Intent.EXTRA_TITLE, pendingSaveName == null ? "txt-passwords.txt" : pendingSaveName);
+        String name = pendingSaveName == null ? "txt-passwords.txt" : pendingSaveName;
+        intent.setType(name.endsWith(".json") ? "application/json" : "text/plain");
+        intent.putExtra(Intent.EXTRA_TITLE, name);
         try {
             startActivityForResult(intent, REQUEST_SAVE_FILE);
         } catch (Exception error) {

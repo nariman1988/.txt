@@ -52,6 +52,9 @@ jobs:
           gradle-version: '8.7'
           cache-disabled: true
 
+      - name: Run native unit tests
+        run: gradle --no-daemon testDebugUnitTest -PdebugVersionCode=${{ github.run_number }}
+
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug -PdebugVersionCode=${{ github.run_number }}
 

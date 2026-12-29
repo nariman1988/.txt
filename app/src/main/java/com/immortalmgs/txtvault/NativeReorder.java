@@ -12,7 +12,16 @@ final class NativeReorder {
 
     private NativeReorder() {}
 
-    static void attach(RecyclerView recyclerView, RecyclerView.Adapter<?> adapter, Listener listener) {
+    static ItemTouchHelper attach(RecyclerView recyclerView, RecyclerView.Adapter<?> adapter, Listener listener) {
+        return attach(recyclerView, adapter, listener, true);
+    }
+
+    /**
+     * Attach vertical drag reordering. When longPressDragEnabled is false, the
+     * owner starts the helper from a dedicated grip's long-click callback.
+     */
+    static ItemTouchHelper attach(RecyclerView recyclerView, RecyclerView.Adapter<?> adapter,
+                                  Listener listener, boolean longPressDragEnabled) {
         ItemTouchHelper helper = new ItemTouchHelper(new ItemTouchHelper.SimpleCallback(
                 ItemTouchHelper.UP | ItemTouchHelper.DOWN, 0) {
             @Override
@@ -39,7 +48,7 @@ final class NativeReorder {
 
             @Override
             public boolean isLongPressDragEnabled() {
-                return true;
+                return longPressDragEnabled;
             }
 
             @Override
@@ -48,5 +57,6 @@ final class NativeReorder {
             }
         });
         helper.attachToRecyclerView(recyclerView);
+        return helper;
     }
 }
