@@ -3,7 +3,7 @@ plugins {
 }
 
 // CI supplies a monotonically increasing debug version code. Local builds
-// default to 2; pass -PdebugVersionCode=<number> for another manual build.
+// default to version code 2; pass -PdebugVersionCode=<number> for another build.
 def debugVersionCode = project.findProperty('debugVersionCode') ?: 2
 
 android {
@@ -43,36 +43,10 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
-
-    sourceSets {
-        main {
-            assets.srcDirs += ['build/generated/assets']
-        }
-    }
 }
 
 dependencies {
     implementation 'androidx.core:core:1.13.1'
-    implementation 'androidx.webkit:webkit:1.11.0'
-}
-
-// Package only the web sources. Generated assets stay in app/build, so no
-// vault data or build output is added to the source repository.
-tasks.register('syncWebAssets', Sync) {
-    from(
-        rootProject.file('index.html'),
-        rootProject.file('app.js'),
-        rootProject.file('features.js'),
-        rootProject.file('styles.css')
-    )
-    into(layout.buildDirectory.dir('generated/assets/www'))
-}
-
-tasks.named('preBuild') {
-    dependsOn(syncWebAssets)
-}
-
-// Also make the dependency explicit for each Android asset-merging task.
-tasks.matching { it.name.startsWith('merge') && it.name.endsWith('Assets') }.configureEach {
-    dependsOn(syncWebAssets)
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+    implementation 'androidx.recyclerview:recyclerview:1.3.2'
 }
