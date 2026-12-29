@@ -4,7 +4,7 @@
 
 ## What it looks like
 
-The app uses a clean blue-and-white interface with a `.txt` brand mark, a search bar, password cards, and a sidebar for security and file actions. Passwords are hidden by default and can be shown or copied individually. Add/edit forms, account details, notes, password-strength feedback, and lock/unlock screens are included.
+The app uses a clean blue interface with a `.txt` brand mark, a search bar, password cards, and a sidebar for security and file actions. Light and dark themes are available from the toolbar and lock screens; the selected theme is saved on the device, with the system preference used until a choice is made. Passwords are hidden by default and can be shown or copied individually. Add/edit forms, account details, notes, password-strength feedback, and lock/unlock screens are included.
 
 The phone home-screen launcher is a full-bleed blue square with centered `.txt` lettering and no border. The in-app branding is separate from the launcher resource.
 
@@ -16,6 +16,7 @@ The phone home-screen launcher is a full-bleed blue square with centered `.txt` 
 - Show, hide, and copy passwords and other fields.
 - Generate a strong password and see a simple strength indicator.
 - Lock the vault and change or remove its master password.
+- Switch between persistent light and dark themes.
 - Export readable text or password-protected encrypted `.txt` files.
 - Import readable `.txt`/JSON exports and encrypted `.txt` exports.
 
@@ -47,7 +48,7 @@ Example site -> password
 ## Project layout
 
 - `index.html` — application screens and dialogs.
-- `styles.css` — responsive blue-and-white interface.
+- `styles.css` — responsive light/dark interface.
 - `app.js` — vault state, encryption, storage, and password actions.
 - `features.js` — import/export, text parsing, and dialog behavior.
 - `app/` — Android WebView project, launcher resources, and test-only debug signing key.
@@ -61,7 +62,9 @@ The Android project uses Java 17, Android SDK 35, and Gradle 8.7. With Gradle in
 gradle --no-daemon assembleDebug
 ```
 
-The debug APK is generated at `app/build/outputs/apk/debug/app-debug.apk`. The repository does not include a Gradle wrapper; the GitHub Actions workflows provide the build environment. Local builds default to version code 2. To choose another version, run `gradle --no-daemon assembleDebug -PdebugVersionCode=<number>`; CI uses its monotonically increasing workflow run number.
+The debug APK is generated at `app/build/outputs/apk/debug/app-debug.apk`. The repository does not include a Gradle wrapper; the GitHub Actions workflows provide the build environment. Local builds default to version code 2 and version name 1.2. To choose another version code, run `gradle --no-daemon assembleDebug -PdebugVersionCode=<number>`; CI uses its monotonically increasing workflow run number.
+
+On `main`, the APK workflow also publishes a versioned, non-prerelease GitHub release with the installable APK. The current release is [`.txt` 1.2](https://github.com/nariman1988/.txt/releases/tag/v1.2); the existing `debug-apk` prerelease continues to update its download link.
 
 For the web version, serve `index.html`, `app.js`, `features.js`, and `styles.css` from the same directory. No backend is required.
 
@@ -78,4 +81,4 @@ Android requires the same package ID **and signing certificate** for an in-place
 - A master password is required to decrypt an encrypted vault or encrypted export. Keep it somewhere safe and separate from the exported file.
 - The repository is public and published APKs are debug builds. Use test credentials when reviewing or demonstrating the app; do not commit real passwords or exported vault files.
 
-Project links: [GitHub repository](https://github.com/nariman1988/.txt) · [Telegram](https://t.me/IMMORTALMGS)
+Project links: [GitHub repository](https://github.com/nariman1988/.txt) · [Telegram](https://t.me/IMMORTAL_MGS)

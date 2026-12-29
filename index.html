@@ -1,13 +1,27 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<meta name="theme-color" content="#2563EB" />
 <script>if (window.AndroidVault) document.documentElement.classList.add('android-app');</script>
+<script>
+(function () {
+  try {
+    var saved = localStorage.getItem('.txt_theme');
+    var theme = saved === 'dark' || saved === 'light' ? saved :
+      (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    document.documentElement.dataset.theme = theme;
+    document.documentElement.style.colorScheme = theme;
+    var themeColor = document.querySelector('meta[name="theme-color"]');
+    if (themeColor) themeColor.setAttribute('content', theme === 'dark' ? '#0F172A' : '#2563EB');
+  } catch (error) {}
+})();
+</script>
 <title>.txt</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=17">
+<link rel="stylesheet" href="styles.css?v=18">
 </head>
 <body>
 
@@ -47,6 +61,11 @@
       </div>
 
       <div class="top-actions">
+        <button class="theme-btn" id="themeToggleBtn" data-theme-toggle type="button" title="Switch to dark mode" aria-label="Switch to dark mode" aria-pressed="false">
+          <svg class="icon theme-icon theme-icon-moon" width="19" height="19" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8Z"/></svg>
+          <svg class="icon theme-icon theme-icon-sun" width="19" height="19" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.66 6.34l1.41-1.41"/></svg>
+          <span class="theme-toggle-label">Dark</span>
+        </button>
         <button class="lock-btn" id="lockBtn" type="button" title="Lock vault" aria-label="Lock vault">
           <svg class="icon" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect fill="none" x="3" y="11" width="18" height="10" rx="2" stroke="currentColor"/><path fill="none" d="M7 11V7a5 5 0 0 1 10 0v4" stroke="currentColor"/></svg>
           <span class="lock-btn-label">Lock</span>
@@ -80,9 +99,9 @@
     <div id="list" class="list"></div>
 
     <div class="footer-links" aria-label="Project links">
-      <a class="footer-link" href="https://t.me/IMMORTALMGS" target="_blank" rel="noopener noreferrer" aria-label="Open Telegram messages for IMMORTALMGS">
+      <a class="footer-link" href="https://t.me/IMMORTAL_MGS" target="_blank" rel="noopener noreferrer" aria-label="Open Telegram messages for IMMORTAL_MGS">
         <svg class="footer-icon telegram-icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
-        <span>Telegram: IMMORTALMGS</span>
+        <span>Telegram: IMMORTAL_MGS</span>
       </a>
       <a class="footer-link" href="https://github.com/nariman1988/.txt" target="_blank" rel="noopener noreferrer" aria-label="Open the .txt GitHub project">
         <svg class="footer-icon github-icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M12 .5C5.7.5.5 5.7.5 12c0 5.1 3.3 9.4 7.9 10.9.6.1.8-.2.8-.6v-2c-3.2.7-3.9-1.5-3.9-1.5-.5-1.3-1.3-1.7-1.3-1.7-1.1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.6-.3-5.3-1.3-5.3-5.7 0-1.3.5-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0C17.7 4.7 18.7 5 18.7 5c.6 1.6.2 2.8.1 3.1.8.8 1.2 1.8 1.2 3.1 0 4.4-2.7 5.4-5.3 5.7.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6 4.6-1.5 7.9-5.8 7.9-10.9C23.5 5.7 18.3.5 12 .5Z"/></svg>
@@ -209,9 +228,9 @@
     <button class="sidebar-item" id="sidebarChangePasswordBtn" type="button">Change master password</button>
     <button class="sidebar-item" id="sidebarRemovePasswordBtn" type="button">Remove master password</button>
     <div class="sidebar-bottom">
-      <a class="footer-link" href="https://t.me/IMMORTALMGS" target="_blank" rel="noopener noreferrer">
+      <a class="footer-link" href="https://t.me/IMMORTAL_MGS" target="_blank" rel="noopener noreferrer" aria-label="Open Telegram messages for IMMORTAL_MGS">
         <svg class="footer-icon telegram-icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
-        <span>Telegram: IMMORTALMGS</span>
+        <span>Telegram: IMMORTAL_MGS</span>
       </a>
       <a class="footer-link" href="https://github.com/nariman1988/.txt" target="_blank" rel="noopener noreferrer">
         <svg class="footer-icon github-icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M12 .5C5.7.5.5 5.7.5 12c0 5.1 3.3 9.4 7.9 10.9.6.1.8-.2.8-.6v-2c-3.2.7-3.9-1.5-3.9-1.5-.5-1.3-1.3-1.7-1.3-1.7-1.1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.6-.3-5.3-1.3-5.3-5.7 0-1.3.5-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0C17.7 4.7 18.7 5 18.7 5c.6 1.6.2 2.8.1 3.1.8.8 1.2 1.8 1.2 3.1 0 4.4-2.7 5.4-5.3 5.7.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6 4.6-1.5 7.9-5.8 7.9-10.9C23.5 5.7 18.3.5 12 .5Z"/></svg>
@@ -314,6 +333,11 @@
 
 <!-- LOCKED HOME: shown when the unlock screen is dismissed -->
 <div id="lockedHome" class="locked-home hidden">
+  <button class="theme-btn locked-home-theme-btn" id="lockedHomeThemeToggleBtn" data-theme-toggle type="button" title="Switch to dark mode" aria-label="Switch to dark mode" aria-pressed="false">
+    <svg class="icon theme-icon theme-icon-moon" width="19" height="19" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8Z"/></svg>
+    <svg class="icon theme-icon theme-icon-sun" width="19" height="19" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.66 6.34l1.41-1.41"/></svg>
+    <span class="theme-toggle-label">Dark</span>
+  </button>
   <div class="locked-home-card">
     <div class="logo-mark big">.txt</div>
     <h1 id="lockedHomeTitle">Your vault is locked</h1>
@@ -325,6 +349,11 @@
 <!-- FIRST-RUN SETUP AND UNLOCK SCREEN -->
 <div id="lockScreen" class="lock-screen hidden" role="dialog" aria-modal="true" aria-labelledby="authTitle">
   <button class="back-btn lock-back" id="lockBackBtn" type="button" aria-label="Back to home">Back</button>
+  <button class="theme-btn lock-theme-btn" id="lockThemeToggleBtn" data-theme-toggle type="button" title="Switch to dark mode" aria-label="Switch to dark mode" aria-pressed="false">
+    <svg class="icon theme-icon theme-icon-moon" width="19" height="19" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8Z"/></svg>
+    <svg class="icon theme-icon theme-icon-sun" width="19" height="19" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.66 6.34l1.41-1.41"/></svg>
+    <span class="theme-toggle-label">Dark</span>
+  </button>
   <div class="lock-card">
     <div class="logo-mark big">.txt</div>
     <h2 id="authTitle">Vault Locked</h2>
@@ -350,7 +379,7 @@
 <!-- TOAST -->
 <div id="toast" class="toast hidden" role="status">Copied!</div>
 
-<script src="app.js?v=17"></script>
+<script src="app.js?v=18"></script>
 <script src="features.js?v=10"></script>
 </body>
 </html>
