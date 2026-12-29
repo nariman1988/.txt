@@ -94,8 +94,7 @@ public final class FieldAdapter extends RecyclerView.Adapter<FieldAdapter.Holder
             holder.row.addView(head);
             TextView value = NativeUi.text(context, field.value, 15, NativeUi.primaryText(context, dark));
             holder.row.addView(value);
-            View divider = new View(context);
-            divider.setBackgroundColor(NativeUi.border(context, dark));
+            View divider = NativeUi.divider(context, dark);
             holder.row.addView(divider, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, 1));
             return;
@@ -118,6 +117,7 @@ public final class FieldAdapter extends RecyclerView.Adapter<FieldAdapter.Holder
             @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence text, int start, int before, int count) {
                 field.label = text.toString().trim().length() == 0 ? "Field" : text.toString();
+                listener.changed();
             }
             @Override public void afterTextChanged(Editable text) {}
         });

@@ -2,7 +2,6 @@ package com.immortalmgs.txtvault;
 
 import android.content.Context;
 import android.graphics.Color;
-import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
 import android.view.View;
 import android.view.ViewGroup;
@@ -62,12 +61,21 @@ public final class EntryAdapter extends RecyclerView.Adapter<EntryAdapter.Holder
         card.setLayoutParams(new RecyclerView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         RecyclerView.LayoutParams params = (RecyclerView.LayoutParams) card.getLayoutParams();
-        params.setMargins(NativeUi.dp(context, 2), 0, NativeUi.dp(context, 2), NativeUi.dp(context, 16));
-        NativeUi.padding(context, card, 18, 18);
+        params.setMargins(NativeUi.dp(context, 2), 0, NativeUi.dp(context, 2), NativeUi.dp(context, 18));
+        NativeUi.padding(context, card, 22, 22);
         card.setBackground(NativeUi.box(context, 22, NativeUi.cardBackground(context, dark),
-                NativeUi.blueBorder(context, dark), 1));
+                NativeUi.blueBorder(context, dark), 2));
         card.setElevation(NativeUi.dp(context, 2));
         return new Holder(card);
+    }
+
+    @Override
+    public void onViewRecycled(@NonNull Holder holder) {
+        holder.card.setTag(null);
+        holder.card.animate().cancel();
+        holder.card.setAlpha(1f);
+        holder.card.setTranslationY(0f);
+        super.onViewRecycled(holder);
     }
 
     @Override
@@ -88,16 +96,7 @@ public final class EntryAdapter extends RecyclerView.Adapter<EntryAdapter.Holder
 
         String initial = entry.site == null || entry.site.trim().length() == 0
                 ? "?" : entry.site.trim().substring(0, 1).toUpperCase(Locale.US);
-        TextView avatar = NativeUi.text(context, initial, 20, Color.WHITE);
-        avatar.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        avatar.setGravity(android.view.Gravity.CENTER);
-        GradientDrawable avatarBackground = NativeUi.box(context, 14,
-                NativeUi.blue(context, dark), NativeUi.blue(context, dark), 0);
-        avatarBackground.setOrientation(GradientDrawable.Orientation.TOP_BOTTOM);
-        avatarBackground.setColors(new int[]{NativeUi.color(context, dark, "#2563EB", "#2563EB"),
-                NativeUi.color(context, dark, "#60A5FA", "#1D4ED8")});
-        avatar.setBackground(avatarBackground);
-        avatar.setElevation(NativeUi.dp(context, 2));
+        TextView avatar = NativeUi.avatar(context, initial, dark, 46);
         avatar.setOnClickListener(view -> listener.open(entry));
         head.addView(avatar, new LinearLayout.LayoutParams(NativeUi.dp(context, 46), NativeUi.dp(context, 46)));
 
@@ -124,17 +123,24 @@ public final class EntryAdapter extends RecyclerView.Adapter<EntryAdapter.Holder
         delete.setTextColor(Color.parseColor(dark ? "#F87171" : "#DC2626"));
         delete.setOnClickListener(view -> listener.delete(entry));
         actions.addView(delete);
-        head.addView(actions);
+        boolean compact = context.getResources().getDisplayMetrics().widthPixels < NativeUi.dp(context, 600);
+        if (!compact) head.addView(actions);
         holder.card.addView(head);
+        if (compact) {
+            LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            actionParams.setMargins(0, NativeUi.dp(context, 10), 0, 0);
+            actions.setGravity(android.view.Gravity.END);
+            holder.card.addView(actions, actionParams);
+        }
         holder.card.addView(NativeUi.space(context, 16));
 
-        boolean wide = context.getResources().getDisplayMetrics().widthPixels >= NativeUi.dp(context, 700);
+        boolean wide = context.getResources().getDisplayMetrics().widthPixels >= NativeUi.dp(context, 820);
         LinearLayout body = wide ? NativeUi.row(context) : NativeUi.column(context);
         LinearLayout details = NativeUi.column(context);
         LinearLayout detailsHead = NativeUi.row(context);
-        TextView detailsTitle = NativeUi.text(context, "Labels & details", 11,
-                NativeUi.blue(context, dark));
-        detailsTitle.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        TextView detailsTitle = NativeUi.sectionLabel(context, "Labels & details", dark);
+        detailsTitle.setTextColor(NativeUi.blue(context, dark));
         detailsHead.addView(detailsTitle, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         TextView openDetails = NativeUi.text(context, "Open tab →", 11,
@@ -180,9 +186,7 @@ public final class EntryAdapter extends RecyclerView.Adapter<EntryAdapter.Holder
         NativeUi.padding(context, passwordBox, 16, 16);
         passwordBox.setBackground(NativeUi.box(context, 16, NativeUi.blueSurface(context, dark),
                 NativeUi.blueBorder(context, dark), 1));
-        TextView passwordLabel = NativeUi.text(context, "PASSWORD", 11,
-                NativeUi.mutedText(context, dark));
-        passwordLabel.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        TextView passwordLabel = NativeUi.sectionLabel(context, "Password", dark);
         passwordBox.addView(passwordLabel);
         boolean visible = visiblePasswords.contains(entry.id);
         String displayed = visible ? entry.password : repeatDots(entry.password.length());
@@ -210,14 +214,13 @@ public final class EntryAdapter extends RecyclerView.Adapter<EntryAdapter.Holder
         }
         holder.card.addView(body);
 
-        View divider = new View(context);
-        divider.setBackgroundColor(NativeUi.border(context, dark));
+        View divider = NativeUi.divider(context, dark);
         holder.card.addView(divider, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 1));
         LinearLayout foot = NativeUi.row(context);
         foot.setPadding(0, NativeUi.dp(context, 12), 0, 0);
         LinearLayout meta = NativeUi.row(context);
-        TextView dot = NativeUi.text(context, "●", 12, strengthColor(context, entry.password));
+        TextView dot = NativeUi.text(context, "●", 12, strengthColor(context, entry.password, dark));
         meta.addView(dot);
         String date = new SimpleDateFormat("d MMM yyyy", Locale.US).format(new Date(entry.updated));
         TextView metaText = NativeUi.text(context, strengthLabel(entry.password)
@@ -270,12 +273,12 @@ public final class EntryAdapter extends RecyclerView.Adapter<EntryAdapter.Holder
         return "Strong";
     }
 
-    private static int strengthColor(Context context, String value) {
+    private static int strengthColor(Context context, String value, boolean dark) {
         int score = strengthScore(value);
-        if (score <= 1) return Color.parseColor("#DC2626");
-        if (score == 2) return Color.parseColor("#F59E0B");
-        if (score == 3) return Color.parseColor("#3B82F6");
-        return NativeUi.blue(context, false);
+        if (score <= 1) return Color.parseColor(dark ? "#F87171" : "#DC2626");
+        if (score == 2) return Color.parseColor(dark ? "#FBBF24" : "#F59E0B");
+        if (score == 3) return Color.parseColor(dark ? "#60A5FA" : "#3B82F6");
+        return NativeUi.blue(context, dark);
     }
 
     @Override

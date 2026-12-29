@@ -13,6 +13,8 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import java.util.Locale;
+
 /** Native-view helpers for the original minimal white-and-blue design. */
 final class NativeUi {
     private NativeUi() {}
@@ -97,12 +99,9 @@ final class NativeUi {
         view.setSingleLine(!multiline);
         view.setMinLines(multiline ? 3 : 1);
         view.setIncludeFontPadding(false);
-        view.setOnFocusChangeListener((v, hasFocus) -> {
-            int fill = color(context, dark, hasFocus ? "#FFFFFF" : "#F0F7FF",
-                    hasFocus ? "#0F172A" : "#111C33");
-            v.setBackground(box(context, 12, fill,
-                    hasFocus ? blue(context, dark) : border(context, dark), hasFocus ? 2 : 1));
-        });
+        view.setOnFocusChangeListener((v, hasFocus) -> v.setBackground(box(context, 12,
+                color(context, dark, "#FFFFFF", "#0F172A"),
+                hasFocus ? blue(context, dark) : border(context, dark), hasFocus ? 2 : 1)));
         return view;
     }
 
@@ -145,6 +144,34 @@ final class NativeUi {
         view.setGravity(Gravity.CENTER);
         view.setBackground(pill(context, blueSurfaceStrong(context, dark), blueBorder(context, dark), 1));
         view.setPadding(dp(context, 12), dp(context, 7), dp(context, 12), dp(context, 7));
+        return view;
+    }
+
+    static TextView sectionLabel(Context context, String value, boolean dark) {
+        TextView view = text(context, value.toUpperCase(Locale.US), 11, mutedText(context, dark));
+        view.setTypeface(Typeface.DEFAULT_BOLD);
+        view.setLetterSpacing(0.08f);
+        return view;
+    }
+
+    static View divider(Context context, boolean dark) {
+        View view = new View(context);
+        view.setBackgroundColor(border(context, dark));
+        return view;
+    }
+
+    static TextView avatar(Context context, String initial, boolean dark, int size) {
+        TextView view = text(context, initial, size >= 58 ? 25 : 20, Color.WHITE);
+        view.setTypeface(Typeface.DEFAULT_BOLD);
+        view.setGravity(Gravity.CENTER);
+        GradientDrawable background = box(context, size >= 58 ? 16 : 14,
+                color(context, dark, "#2563EB", "#2563EB"),
+                color(context, dark, "#2563EB", "#2563EB"), 0);
+        background.setOrientation(GradientDrawable.Orientation.TL_BR);
+        background.setColors(new int[]{color(context, dark, "#2563EB", "#2563EB"),
+                color(context, dark, "#60A5FA", "#1D4ED8")});
+        view.setBackground(background);
+        view.setElevation(dp(context, 2));
         return view;
     }
 
