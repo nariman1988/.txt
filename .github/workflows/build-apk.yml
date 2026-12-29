@@ -27,6 +27,8 @@ jobs:
           test -f app/src/main/res/mipmap-mdpi/ic_launcher.png
           grep -q 'id="entryDetailTab"' index.html
           grep -q 'id="vaultMain"' index.html
+          grep -q '<title>.txt</title>' index.html
+          grep -q '<string name="app_name">.txt</string>' app/src/main/res/values/strings.xml
 
       - name: Set up Java 17
         uses: actions/setup-java@v5
@@ -87,7 +89,7 @@ jobs:
           else
             gh release create debug-apk apk/app-debug.apk \
               --target "${{ github.sha }}" \
-              --title "txt Vault debug APK" \
+              --title ".txt debug APK" \
               --notes "Installable debug build of the .txt password vault. Use test credentials only." \
               --prerelease
           fi
