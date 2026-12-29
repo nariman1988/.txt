@@ -1,0 +1,1126 @@
+// .txt — encrypted password vault
+var LEGACY_STORAGE_KEY = '.txt_vault_v1';
+var VAULT_STORAGE_KEY = '.txt_vault_v2';
+var VAULT_VERSION = 2;
+var PBKDF2_ITERATIONS = 250000;
+var VAULT_IDLE_TIMEOUT = 5 * 60 * 1000;
+var SESSION_DB_NAME = 'txt-vault-session';
+var SESSION_STORE = 'sessions';
+var SESSION_ID = 'current';
+var SESSION_INVALID_KEY = '.txt_vault_session_invalid';
+var PLAIN_SESSION_KEY = '.txt_vault_plain_session';
+var textEncoder = new TextEncoder();
+var textDecoder = new TextDecoder();
+
+var entries = [];
+var editingId = null;
+var visiblePasswords = new Set();
+var vaultUnlocked = false;
+var vaultMode = 'encrypted';
+var authMode = 'setup';
+var homeMode = 'setup';
+var authBusy = false;
+var vaultKey = null;
+var vaultSalt = null;
+var vaultIterations = PBKDF2_ITERATIONS;
+var idleTimer = null;
+var awayStartedAt = null;
+var sessionDbPromise = null;
+var sessionQueue = Promise.resolve();
+var lastSessionTouch = 0;
+var initializeVersion = 0;
+
+function byId(id) {
+  return document.getElementById(id);
+}
+
+// Base64 helpers keep the encrypted vault portable in localStorage.
+function bytesToBase64(bytes) {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+  return btoa(binary);
+}
+
+function base64ToBytes(value) {
+  const binary = atob(value);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+function cryptoAvailable() {
+  return !!(window.crypto && window.crypto.subtle && window.crypto.getRandomValues);
+}
+
+// Non-extractable CryptoKeys can be persisted by supporting browsers without
+// exporting key bytes. If IndexedDB cannot store the key, we simply require a
+// password again on the next full load instead of weakening storage security.
+function openSessionDb() {
+  if (!window.indexedDB) return Promise.reject(new Error('IndexedDB unavailable'));
+  if (sessionDbPromise) return sessionDbPromise;
+  sessionDbPromise = new Promise((resolve, reject) => {
+    const request = window.indexedDB.open(SESSION_DB_NAME, 1);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains(SESSION_STORE)) db.createObjectStore(SESSION_STORE);
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  return sessionDbPromise;
+}
+
+function idbRequest(request) {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+async function idbGetSession() {
+  const db = await openSessionDb();
+  const transaction = db.transaction(SESSION_STORE, 'readonly');
+  return idbRequest(transaction.objectStore(SESSION_STORE).get(SESSION_ID));
+}
+
+async function idbPutSession(record) {
+  const db = await openSessionDb();
+  const transaction = db.transaction(SESSION_STORE, 'readwrite');
+  return idbRequest(transaction.objectStore(SESSION_STORE).put(record, SESSION_ID));
+}
+
+async function idbDeleteSession() {
+  const db = await openSessionDb();
+  const transaction = db.transaction(SESSION_STORE, 'readwrite');
+  return idbRequest(transaction.objectStore(SESSION_STORE).delete(SESSION_ID));
+}
+
+function queueSessionOperation(operation) {
+  sessionQueue = sessionQueue.then(operation).catch(() => {});
+  return sessionQueue;
+}
+
+function saveSession(closedAt = null) {
+  if (!vaultUnlocked) return Promise.resolve();
+  if (vaultMode === 'plain') {
+    // Plain mode has no key to restore, but timestamps still enforce the
+    // same away/idle policy without storing any additional password data.
+    localStorage.setItem(PLAIN_SESSION_KEY, JSON.stringify({
+      lastActiveAt: Date.now(),
+      closedAt
+    }));
+    return Promise.resolve();
+  }
+  if (!vaultKey || !vaultSalt) return Promise.resolve();
+  const record = {
+    key: vaultKey,
+    salt: bytesToBase64(vaultSalt),
+    iterations: vaultIterations,
+    lastActiveAt: Date.now(),
+    closedAt
+  };
+  return queueSessionOperation(() => idbPutSession(record));
+}
+
+function clearSession() {
+  localStorage.removeItem(PLAIN_SESSION_KEY);
+  return queueSessionOperation(() => idbDeleteSession());
+}
+
+async function deriveVaultKey(password, salt, iterations) {
+  const material = await window.crypto.subtle.importKey(
+    'raw',
+    textEncoder.encode(password),
+    'PBKDF2',
+    false,
+    ['deriveKey']
+  );
+  return window.crypto.subtle.deriveKey(
+    { name: 'PBKDF2', salt, iterations, hash: 'SHA-256' },
+    material,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt']
+  );
+}
+
+async function encryptEntries(value, key) {
+  const iv = window.crypto.getRandomValues(new Uint8Array(12));
+  const encrypted = await window.crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv },
+    key,
+    textEncoder.encode(JSON.stringify(value))
+  );
+  return {
+    iv: bytesToBase64(iv),
+    ciphertext: bytesToBase64(new Uint8Array(encrypted))
+  };
+}
+
+function normalizeEntries(value) {
+  if (!Array.isArray(value)) return [];
+  return value.filter(item => item && typeof item === 'object').map(item => ({
+    id: String(item.id || `${Date.now()}-${Math.random()}`),
+    site: String(item.site || 'Untitled'),
+    accountLabel: String(item.accountLabel || item.account || item.label || ''),
+    url: String(item.url || ''),
+    password: String(item.password || ''),
+    fields: Array.isArray(item.fields) ? item.fields.filter(field => field && typeof field === 'object').map(field => ({
+      label: String(field.label || 'Field'),
+      value: String(field.value || '')
+    })) : [],
+    notes: String(item.notes || ''),
+    updated: Number(item.updated) || Date.now()
+  }));
+}
+
+function readLegacyEntries() {
+  const raw = localStorage.getItem(LEGACY_STORAGE_KEY);
+  if (!raw) return [];
+  const parsed = JSON.parse(raw);
+  if (!Array.isArray(parsed)) throw new Error('Invalid legacy vault');
+  return normalizeEntries(parsed);
+}
+
+async function decryptVaultWithKey(key) {
+  const raw = localStorage.getItem(VAULT_STORAGE_KEY);
+  if (!raw) throw new Error('No encrypted vault found');
+  const record = JSON.parse(raw);
+  if (record.version !== VAULT_VERSION || !record.salt || !record.iv || !record.ciphertext || !record.iterations) {
+    throw new Error('Invalid vault record');
+  }
+  const decrypted = await window.crypto.subtle.decrypt(
+    { name: 'AES-GCM', iv: base64ToBytes(record.iv) },
+    key,
+    base64ToBytes(record.ciphertext)
+  );
+  return normalizeEntries(JSON.parse(textDecoder.decode(decrypted)));
+}
+
+async function decryptVault(password) {
+  const raw = localStorage.getItem(VAULT_STORAGE_KEY);
+  if (!raw) throw new Error('No encrypted vault found');
+  const record = JSON.parse(raw);
+  if (record.version !== VAULT_VERSION || !record.salt || !record.iv || !record.ciphertext || !record.iterations) {
+    throw new Error('Invalid vault record');
+  }
+  const salt = base64ToBytes(record.salt);
+  const key = await deriveVaultKey(password, salt, record.iterations);
+  return {
+    entries: await decryptVaultWithKey(key),
+    key,
+    salt,
+    iterations: record.iterations
+  };
+}
+
+async function restoreUnlockedSession() {
+  await sessionQueue;
+  const session = await idbGetSession();
+  if (!session || !session.key) return false;
+  const referenceTime = session.closedAt || session.lastActiveAt || 0;
+  if (!referenceTime || Date.now() - referenceTime >= VAULT_IDLE_TIMEOUT) {
+    await clearSession();
+    return false;
+  }
+  const raw = localStorage.getItem(VAULT_STORAGE_KEY);
+  if (!raw) return false;
+  const vaultRecord = JSON.parse(raw);
+  if (session.salt !== vaultRecord.salt || session.iterations !== vaultRecord.iterations) {
+    await clearSession();
+    return false;
+  }
+  entries = await decryptVaultWithKey(session.key);
+  vaultKey = session.key;
+  vaultSalt = base64ToBytes(session.salt);
+  vaultIterations = session.iterations;
+  vaultUnlocked = true;
+  localStorage.removeItem(SESSION_INVALID_KEY);
+  showApp();
+  saveSession(null);
+  return true;
+}
+
+// Every edit is encrypted again with a fresh IV before it reaches storage.
+async function save() {
+  if (!vaultUnlocked) throw new Error('Vault is locked');
+  if (vaultMode === 'plain') {
+    localStorage.setItem(VAULT_STORAGE_KEY, JSON.stringify({
+      version: VAULT_VERSION,
+      mode: 'plain',
+      entries
+    }));
+    localStorage.removeItem(LEGACY_STORAGE_KEY);
+    return;
+  }
+  if (!vaultKey || !vaultSalt) throw new Error('Vault is locked');
+  const encrypted = await encryptEntries(entries, vaultKey);
+  const record = {
+    version: VAULT_VERSION,
+    mode: 'encrypted',
+    salt: bytesToBase64(vaultSalt),
+    iterations: vaultIterations,
+    ...encrypted
+  };
+  localStorage.setItem(VAULT_STORAGE_KEY, JSON.stringify(record));
+  // Remove the old plaintext prototype data after a successful encrypted write.
+  localStorage.removeItem(LEGACY_STORAGE_KEY);
+  saveSession(null);
+}
+
+// LOADER
+window.addEventListener('load', () => {
+  setTimeout(() => {
+    const loader = byId('loader');
+    if (!loader) return;
+    loader.classList.add('done');
+    setTimeout(() => loader.remove(), 700);
+  }, 1700);
+});
+
+// AUTHENTICATION / VAULT STATE
+function setAppVisible(visible) {
+  byId('appShell').classList.toggle('hidden', !visible);
+}
+
+function clearAuthError() {
+  const error = byId('authError');
+  error.textContent = '';
+  error.classList.add('hidden');
+}
+
+function showAuthError(message) {
+  const error = byId('authError');
+  error.textContent = message;
+  error.classList.remove('hidden');
+}
+
+function resetAuthPasswordVisibility() {
+  byId('masterInput').type = 'password';
+  byId('confirmInput').type = 'password';
+  byId('masterShowBtn').textContent = 'Show';
+  byId('confirmShowBtn').textContent = 'Show';
+}
+
+function clearAuthInputs() {
+  byId('masterInput').value = '';
+  byId('confirmInput').value = '';
+  resetAuthPasswordVisibility();
+  clearAuthError();
+}
+
+function bindAuthShowButton(buttonId, inputId) {
+  byId(buttonId).addEventListener('click', () => {
+    const input = byId(inputId);
+    const show = input.type === 'password';
+    input.type = show ? 'text' : 'password';
+    byId(buttonId).textContent = show ? 'Hide' : 'Show';
+  });
+}
+
+function updateVaultModeUI() {
+  const plain = vaultMode === 'plain';
+  byId('lockBtn').classList.remove('hidden');
+  byId('footerNote').textContent = plain
+    ? 'No master password • passwords are stored unencrypted on this device.'
+    : 'Encrypted on this device with your master password.';
+}
+
+function updateNoMasterChoice() {
+  const setup = authMode === 'setup';
+  const noPassword = setup && byId('noMasterCheckbox').checked;
+  byId('masterField').classList.toggle('hidden', noPassword);
+  byId('confirmField').classList.toggle('hidden', !setup || noPassword);
+  byId('confirmInput').classList.toggle('hidden', !setup || noPassword);
+  byId('masterInput').disabled = noPassword;
+  byId('confirmInput').disabled = noPassword;
+  byId('masterShowBtn').disabled = noPassword;
+  byId('confirmShowBtn').disabled = noPassword;
+  byId('noMasterOption').classList.toggle('hidden', !setup);
+  byId('noMasterWarning').classList.toggle('hidden', !noPassword);
+  if (!authBusy) {
+    byId('authActionBtn').textContent = noPassword
+      ? 'Create vault without password'
+      : (setup ? 'Create vault' : 'Unlock');
+  }
+}
+
+function configureAuthForm(mode) {
+  authMode = mode;
+  const setup = mode === 'setup';
+  byId('authTitle').textContent = setup ? 'Create your master password' : 'Vault Locked';
+  byId('authSubtitle').textContent = setup
+    ? 'Choose a master password to encrypt your vault'
+    : 'Enter your master password to unlock';
+  byId('masterInput').placeholder = setup ? 'Master password' : 'Master password';
+  byId('masterInput').autocomplete = setup ? 'new-password' : 'current-password';
+  byId('confirmField').classList.toggle('hidden', !setup);
+  byId('confirmInput').classList.toggle('hidden', !setup);
+  byId('lockBackBtn').classList.remove('hidden');
+  byId('authActionBtn').textContent = setup ? 'Create vault' : 'Unlock';
+  byId('authHint').textContent = setup
+    ? 'Use at least 8 characters. You will need this password to unlock your vault.'
+    : 'Your passwords are encrypted on this device.';
+  clearAuthInputs();
+  byId('noMasterCheckbox').checked = false;
+  updateNoMasterChoice();
+}
+
+function setAuthBusy(busy, label) {
+  authBusy = busy;
+  const button = byId('authActionBtn');
+  button.disabled = busy;
+  button.textContent = busy ? label : (
+    authMode === 'setup' && byId('noMasterCheckbox').checked
+      ? 'Create vault without password'
+      : (authMode === 'setup' ? 'Create vault' : 'Unlock')
+  );
+}
+
+function showSetupScreen() {
+  homeMode = 'setup';
+  awayStartedAt = null;
+  clearIdleTimer();
+  setAppVisible(false);
+  byId('lockedHome').classList.add('hidden');
+  configureAuthForm('setup');
+  byId('lockScreen').classList.remove('hidden');
+  setTimeout(() => byId('masterInput').focus(), 50);
+}
+
+function showUnlockScreen() {
+  homeMode = 'unlock';
+  awayStartedAt = null;
+  clearIdleTimer();
+  setAppVisible(false);
+  byId('lockedHome').classList.add('hidden');
+  configureAuthForm('unlock');
+  byId('lockScreen').classList.remove('hidden');
+  setTimeout(() => byId('masterInput').focus(), 50);
+}
+
+function showPlainUnlockScreen() {
+  homeMode = 'unlock';
+  awayStartedAt = null;
+  clearIdleTimer();
+  vaultUnlocked = false;
+  setAppVisible(false);
+  byId('lockedHome').classList.add('hidden');
+  configureAuthForm('unlock');
+  byId('masterField').classList.add('hidden');
+  byId('masterInput').disabled = true;
+  byId('masterShowBtn').disabled = true;
+  byId('confirmField').classList.add('hidden');
+  byId('confirmInput').disabled = true;
+  byId('confirmShowBtn').disabled = true;
+  byId('noMasterOption').classList.add('hidden');
+  byId('noMasterWarning').classList.remove('hidden');
+  byId('noMasterWarning').textContent = 'This vault has no master password. Entries are stored unencrypted on this device.';
+  byId('authTitle').textContent = 'Vault Locked';
+  byId('authSubtitle').textContent = 'Open your password-free vault';
+  byId('authActionBtn').textContent = 'Unlock vault';
+  byId('authActionBtn').disabled = false;
+  byId('authHint').textContent = 'No master password is required. Your entries remain unencrypted.';
+  byId('lockScreen').classList.remove('hidden');
+}
+
+function hasValidPlainSession() {
+  if (localStorage.getItem(SESSION_INVALID_KEY)) return false;
+  const raw = localStorage.getItem(PLAIN_SESSION_KEY);
+  if (!raw) return true;
+  try {
+    const session = JSON.parse(raw);
+    const referenceTime = session.closedAt || session.lastActiveAt || 0;
+    if (!referenceTime || Date.now() - referenceTime >= VAULT_IDLE_TIMEOUT) {
+      clearSession();
+      return false;
+    }
+    return true;
+  } catch (error) {
+    clearSession();
+    return false;
+  }
+}
+
+function showLockedHome(mode = 'unlock') {
+  homeMode = mode;
+  awayStartedAt = null;
+  clearIdleTimer();
+  const setup = mode === 'setup';
+  byId('lockedHomeTitle').textContent = setup ? 'Welcome to .txt' : 'Your vault is locked';
+  byId('lockedHomeText').textContent = setup
+    ? 'Set up a master password to protect your vault.'
+    : (vaultMode === 'plain'
+      ? 'Open your password-free vault. Entries are stored unencrypted on this device.'
+      : 'Enter your master password to view your passwords.');
+  byId('lockedHomeUnlockBtn').textContent = setup ? 'Set up vault' : 'Unlock vault';
+  byId('lockScreen').classList.add('hidden');
+  byId('lockedHome').classList.remove('hidden');
+  setAppVisible(false);
+}
+
+function showApp() {
+  vaultUnlocked = true;
+  awayStartedAt = null;
+  byId('lockScreen').classList.add('hidden');
+  byId('lockedHome').classList.add('hidden');
+  setAppVisible(true);
+  updateVaultModeUI();
+  if (typeof updateSecurityButtons === 'function') updateSecurityButtons();
+  render();
+  scheduleIdleLock();
+}
+
+function clearIdleTimer() {
+  if (idleTimer) clearTimeout(idleTimer);
+  idleTimer = null;
+}
+
+function scheduleIdleLock() {
+  clearIdleTimer();
+  if (!vaultUnlocked || document.hidden) return;
+  idleTimer = setTimeout(() => {
+    if (vaultUnlocked && !document.hidden) lockVault();
+  }, VAULT_IDLE_TIMEOUT);
+}
+
+function noteActivity() {
+  if (!vaultUnlocked) return;
+  const now = Date.now();
+  if (awayStartedAt && now - awayStartedAt >= VAULT_IDLE_TIMEOUT) {
+    lockVault();
+    return;
+  }
+  awayStartedAt = null;
+  scheduleIdleLock();
+  if (now - lastSessionTouch >= 1000) {
+    lastSessionTouch = now;
+    saveSession(null);
+  }
+}
+
+function handleVisibilityChange() {
+  if (!vaultUnlocked) {
+    clearIdleTimer();
+    return;
+  }
+  if (document.hidden) {
+    awayStartedAt = Date.now();
+    clearIdleTimer();
+    saveSession(awayStartedAt);
+    return;
+  }
+  const awayFor = awayStartedAt ? Date.now() - awayStartedAt : 0;
+  if (awayFor >= VAULT_IDLE_TIMEOUT) {
+    lockVault();
+    return;
+  }
+  awayStartedAt = null;
+  saveSession(null);
+  scheduleIdleLock();
+}
+
+function handlePageHide() {
+  if (!vaultUnlocked) return;
+  awayStartedAt = Date.now();
+  clearIdleTimer();
+  saveSession(awayStartedAt);
+}
+
+function handlePageShow(event) {
+  if (!event.persisted) return;
+  if (!vaultUnlocked) {
+    initialize();
+    return;
+  }
+  const awayFor = awayStartedAt ? Date.now() - awayStartedAt : 0;
+  if (awayFor >= VAULT_IDLE_TIMEOUT) {
+    lockVault();
+    return;
+  }
+  awayStartedAt = null;
+  setAppVisible(true);
+  byId('lockScreen').classList.add('hidden');
+  byId('lockedHome').classList.add('hidden');
+  saveSession(null);
+  scheduleIdleLock();
+}
+
+function lockVault() {
+  if (typeof resetVaultFeatures === 'function') resetVaultFeatures();
+  closeModal();
+  if (!vaultUnlocked) {
+    if (vaultMode === 'plain') showPlainUnlockScreen();
+    else showUnlockScreen();
+    return;
+  }
+  const wasPlain = vaultMode === 'plain';
+  // Clear plaintext from the page and memory when locking.
+  entries = [];
+  visiblePasswords.clear();
+  editingId = null;
+  vaultKey = null;
+  vaultSalt = null;
+  vaultUnlocked = false;
+  awayStartedAt = null;
+  clearIdleTimer();
+  localStorage.setItem(SESSION_INVALID_KEY, '1');
+  clearSession();
+  byId('list').innerHTML = '';
+  byId('searchInput').value = '';
+  byId('fSite').value = '';
+  byId('fAccountLabel').value = '';
+  byId('fUrl').value = '';
+  byId('fPassword').value = '';
+  byId('fPassword').type = 'password';
+  byId('fNotes').value = '';
+  byId('fieldsList').innerHTML = '';
+  if (wasPlain) showPlainUnlockScreen();
+  else showUnlockScreen();
+  showToast('Vault locked');
+}
+
+function backFromLock() {
+  const wasSetup = authMode === 'setup';
+  clearAuthInputs();
+  // Back must never reveal the vault, even if state was restored unexpectedly.
+  if (!wasSetup && vaultUnlocked) lockVault();
+  byId('lockScreen').classList.add('hidden');
+  showLockedHome(wasSetup ? 'setup' : 'unlock');
+}
+
+function setupPlainVault() {
+  try {
+    const initialEntries = readLegacyEntries();
+    localStorage.setItem(VAULT_STORAGE_KEY, JSON.stringify({
+      version: VAULT_VERSION,
+      mode: 'plain',
+      entries: initialEntries
+    }));
+    localStorage.removeItem(LEGACY_STORAGE_KEY);
+    entries = initialEntries;
+    vaultMode = 'plain';
+    vaultKey = null;
+    vaultSalt = null;
+    vaultUnlocked = true;
+    localStorage.removeItem(SESSION_INVALID_KEY);
+    clearSession();
+    clearAuthInputs();
+    showApp();
+    saveSession(null);
+    showToast('Vault created without a master password');
+  } catch (error) {
+    showAuthError('Could not create the vault. Please check your browser storage.');
+  }
+}
+
+function unlockPlainVault() {
+  try {
+    const raw = localStorage.getItem(VAULT_STORAGE_KEY);
+    if (!raw) throw new Error('No vault found');
+    const record = JSON.parse(raw);
+    if (record.mode !== 'plain') throw new Error('Not a password-free vault');
+    entries = normalizeEntries(record.entries);
+    vaultMode = 'plain';
+    vaultKey = null;
+    vaultSalt = null;
+    vaultUnlocked = true;
+    localStorage.removeItem(SESSION_INVALID_KEY);
+    clearSession();
+    showApp();
+    saveSession(null);
+  } catch (error) {
+    vaultMode = 'encrypted';
+    showSetupScreen();
+    showAuthError('Could not open this password-free vault.');
+  }
+}
+
+async function setupVault() {
+  const password = byId('masterInput').value;
+  const confirmation = byId('confirmInput').value;
+  clearAuthError();
+  if (password.length < 8) {
+    showAuthError('Use at least 8 characters for your master password.');
+    return;
+  }
+  if (password !== confirmation) {
+    showAuthError('The master passwords do not match.');
+    return;
+  }
+  if (!cryptoAvailable()) {
+    showAuthError('This browser needs a secure connection to encrypt your vault.');
+    return;
+  }
+
+  setAuthBusy(true, 'Creating…');
+  try {
+    const initialEntries = readLegacyEntries();
+    const salt = window.crypto.getRandomValues(new Uint8Array(16));
+    const key = await deriveVaultKey(password, salt, PBKDF2_ITERATIONS);
+    const encrypted = await encryptEntries(initialEntries, key);
+    const record = {
+      version: VAULT_VERSION,
+      mode: 'encrypted',
+      salt: bytesToBase64(salt),
+      iterations: PBKDF2_ITERATIONS,
+      ...encrypted
+    };
+    localStorage.setItem(VAULT_STORAGE_KEY, JSON.stringify(record));
+    localStorage.removeItem(LEGACY_STORAGE_KEY);
+    localStorage.removeItem(PLAIN_SESSION_KEY);
+    entries = initialEntries;
+    vaultMode = 'encrypted';
+    vaultKey = key;
+    vaultSalt = salt;
+    vaultIterations = PBKDF2_ITERATIONS;
+    vaultUnlocked = true;
+    localStorage.removeItem(SESSION_INVALID_KEY);
+    clearAuthInputs();
+    showApp();
+    saveSession(null);
+    showToast('Vault created');
+  } catch (error) {
+    showAuthError('Could not create the vault. Please check your browser storage and try again.');
+  } finally {
+    setAuthBusy(false);
+  }
+}
+
+async function unlockVault() {
+  const password = byId('masterInput').value;
+  clearAuthError();
+  if (!password) {
+    showAuthError('Enter your master password.');
+    return;
+  }
+  if (!cryptoAvailable()) {
+    showAuthError('This browser needs a secure connection to unlock your vault.');
+    return;
+  }
+
+  setAuthBusy(true, 'Unlocking…');
+  try {
+    const unlocked = await decryptVault(password);
+    entries = unlocked.entries;
+    vaultKey = unlocked.key;
+    vaultSalt = unlocked.salt;
+    vaultIterations = unlocked.iterations;
+    vaultUnlocked = true;
+    localStorage.removeItem(LEGACY_STORAGE_KEY);
+    localStorage.removeItem(SESSION_INVALID_KEY);
+    clearAuthInputs();
+    showApp();
+    saveSession(null);
+    showToast('Vault unlocked');
+  } catch (error) {
+    showAuthError('Incorrect master password. Please try again.');
+  } finally {
+    setAuthBusy(false);
+  }
+}
+
+function unlock() {
+  if (authBusy) return;
+  if (authMode === 'unlock' && vaultMode === 'plain') {
+    unlockPlainVault();
+    return;
+  }
+  if (authMode === 'setup' && byId('noMasterCheckbox').checked) {
+    setupPlainVault();
+    return;
+  }
+  if (authMode === 'setup') setupVault();
+  else unlockVault();
+}
+
+// RENDER
+function strength(pw) {
+  if (!pw) return { label: '—', color: '#DC2626', pct: 0 };
+  let score = 0;
+  if (pw.length >= 8) score++;
+  if (pw.length >= 12) score++;
+  if (/[A-Z]/.test(pw) && /[a-z]/.test(pw)) score++;
+  if (/\d/.test(pw)) score++;
+  if (/[^A-Za-z0-9]/.test(pw)) score++;
+  const levels = [
+    { label: 'Weak', color: '#DC2626', pct: 20 },
+    { label: 'Fair', color: '#F59E0B', pct: 45 },
+    { label: 'Good', color: '#3B82F6', pct: 70 },
+    { label: 'Strong', color: '#2563EB', pct: 90 },
+    { label: 'Strong', color: '#2563EB', pct: 100 }
+  ];
+  return levels[Math.min(score, 4)];
+}
+
+function render() {
+  if (!vaultUnlocked) return;
+  const query = byId('searchInput').value.trim().toLowerCase();
+  const list = byId('list');
+  const empty = byId('emptyState');
+  const filtered = entries.filter(entry => {
+    if (!query) return true;
+    const haystack = (
+      entry.site + ' ' + entry.accountLabel + ' ' + entry.url + ' ' + entry.password + ' ' +
+      entry.fields.map(field => field.label + ' ' + field.value).join(' ')
+    ).toLowerCase();
+    return haystack.includes(query);
+  });
+
+  byId('countText').textContent = entries.length === 0
+    ? '0 saved'
+    : `${entries.length} saved • ${filtered.length} shown`;
+
+  if (entries.length === 0) {
+    list.innerHTML = '';
+    empty.classList.remove('hidden');
+    return;
+  }
+  empty.classList.add('hidden');
+
+  if (filtered.length === 0) {
+    list.innerHTML = `<div class="empty-state"><h2>No results for “${escapeHtml(query)}”</h2><p>Try a different search.</p></div>`;
+    return;
+  }
+
+  list.innerHTML = filtered.map((entry, index) => {
+    const passwordStrength = strength(entry.password);
+    const isVisible = visiblePasswords.has(entry.id);
+    const displayPassword = isVisible ? entry.password : '•'.repeat(Math.min(entry.password.length, 14));
+    const initial = (entry.site || '?').trim().charAt(0).toUpperCase();
+    const date = new Date(entry.updated).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+    const fieldsHtml = entry.fields.length ? entry.fields.map(field => `
+      <div class="detail-row">
+        <span class="detail-label">${escapeHtml(field.label)}</span>
+        <span class="detail-value">${escapeHtml(field.value)}</span>
+        <button class="copy-btn" type="button" onclick="copyText('${escapeJs(field.value)}')" title="Copy">${icon('copy')} Copy</button>
+      </div>`).join('')
+      : `<div class="detail-row"><span class="detail-label">Note</span><span class="detail-value" style="color:var(--muted)">No extra fields</span></div>`;
+
+    return `
+    <article class="card" style="animation-delay:${index * 60}ms">
+      <div class="card-head">
+        <div class="avatar">${escapeHtml(initial)}</div>
+        <div class="card-title">
+          <h3>${escapeHtml(entry.site)}</h3>
+          <span>${escapeHtml(entry.url)}</span>
+        </div>
+        <div class="card-actions">
+          <button class="mini-btn" type="button" onclick="openEdit('${escapeJs(entry.id)}')" title="Edit">${icon('edit')}</button>
+          <button class="mini-btn danger" type="button" onclick="deleteEntry('${escapeJs(entry.id)}')" title="Delete">${icon('trash')}</button>
+        </div>
+      </div>
+
+      <div class="card-body">
+        <div class="details-list">${fieldsHtml}</div>
+        <div class="password-side">
+          ${entry.accountLabel ? `<div class="account-label">${escapeHtml(entry.accountLabel)}</div>` : ''}
+          <div class="ps-label">Password</div>
+          <div class="ps-value-row"><span class="ps-value">${escapeHtml(displayPassword)}</span></div>
+          <div class="ps-actions">
+            <button class="ps-btn eye" type="button" onclick="togglePw('${escapeJs(entry.id)}')">${isVisible ? icon('eyeOff') + ' Hide' : icon('eye') + ' Show'}</button>
+            <button class="ps-btn copy" type="button" onclick="copyText('${escapeJs(entry.password)}')">${icon('copy')} Copy</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card-foot">
+        <span><span class="strength-dot" style="background:${passwordStrength.color}"></span>${passwordStrength.label} password</span>
+        <span>•</span>
+        <span>Updated ${date}</span>
+        ${entry.notes ? `<span>•</span><span class="notes-line">${escapeHtml(entry.notes)}</span>` : ''}
+      </div>
+    </article>`;
+  }).join('');
+}
+
+function escapeHtml(value) {
+  return String(value || '').replace(/[&<>"']/g, character => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[character]));
+}
+
+function escapeJs(value) {
+  return String(value || '')
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/\\/g, '\\\\')
+    .replace(/'/g, "\\'")
+    .replace(/\n/g, ' ');
+}
+
+// Vector icons stay consistent across Android and iPhone.
+function icon(name) {
+  const icons = {
+    eye: `<svg class="icon" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path fill="none" d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" stroke="currentColor"/><circle fill="none" cx="12" cy="12" r="3" stroke="currentColor"/></svg>`,
+    eyeOff: `<svg class="icon" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path fill="none" d="M3 3l18 18" stroke="currentColor"/><path fill="none" d="M10.6 5.1A10.9 10.9 0 0 1 12 5c6.5 0 10 7 10 7a17.6 17.6 0 0 1-3.3 4.1M6.6 6.6A17.5 17.5 0 0 0 2 12s3.5 7 10 7a10.8 10.8 0 0 0 4.2-.8" stroke="currentColor"/><path fill="none" d="M9.9 9.9a3 3 0 0 0 4.2 4.2" stroke="currentColor"/></svg>`,
+    copy: `<svg class="icon" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect fill="none" x="9" y="9" width="11" height="11" rx="2" stroke="currentColor"/><path fill="none" d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" stroke="currentColor"/></svg>`,
+    edit: `<svg class="icon" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path fill="none" d="M12 20h9" stroke="currentColor"/><path fill="none" d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5Z" stroke="currentColor"/></svg>`,
+    trash: `<svg class="icon" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path fill="none" d="M3 6h18" stroke="currentColor"/><path fill="none" d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2" stroke="currentColor"/><path fill="none" d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" stroke="currentColor"/></svg>`,
+    close: `<svg class="icon" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path fill="none" d="M18 6 6 18M6 6l12 12" stroke="currentColor"/></svg>`
+  };
+  return icons[name] || '';
+}
+
+// ACTIONS
+function togglePw(id) {
+  if (visiblePasswords.has(id)) visiblePasswords.delete(id);
+  else visiblePasswords.add(id);
+  render();
+}
+
+function copyText(text) {
+  if (!navigator.clipboard) {
+    showToast('Copy is unavailable in this browser');
+    return;
+  }
+  navigator.clipboard.writeText(text)
+    .then(() => showToast('Copied to clipboard'))
+    .catch(() => showToast('Could not copy'));
+}
+
+function showToast(message) {
+  const toast = byId('toast');
+  toast.textContent = message;
+  toast.classList.remove('hidden');
+  clearTimeout(toast._hideTimer);
+  toast._hideTimer = setTimeout(() => toast.classList.add('hidden'), 1800);
+}
+
+async function deleteEntry(id) {
+  const entry = entries.find(item => item.id === id);
+  if (!entry || !confirm(`Delete ${entry.site}? This cannot be undone.`)) return;
+  const previousEntries = entries;
+  entries = entries.filter(item => item.id !== id);
+  visiblePasswords.delete(id);
+  try {
+    await save();
+    render();
+    showToast('Deleted');
+  } catch (error) {
+    entries = previousEntries;
+    showToast('Could not delete. Please try again.');
+  }
+}
+
+// MODAL
+function openAdd() {
+  if (!vaultUnlocked) return;
+  editingId = null;
+  byId('modalTitle').textContent = 'New Password';
+  byId('saveBtn').textContent = 'Save Password';
+  byId('fSite').value = '';
+  byId('fAccountLabel').value = '';
+  byId('fUrl').value = '';
+  byId('fPassword').value = '';
+  byId('fNotes').value = '';
+  byId('fieldsList').innerHTML = '';
+  addFieldRow('Email', '');
+  addFieldRow('Username', '');
+  updateStrength();
+  byId('modalOverlay').classList.remove('hidden');
+  setTimeout(() => byId('fSite').focus(), 50);
+}
+
+function openEdit(id) {
+  if (!vaultUnlocked) return;
+  const entry = entries.find(item => item.id === id);
+  if (!entry) return;
+  editingId = id;
+  byId('modalTitle').textContent = 'Edit Password';
+  byId('saveBtn').textContent = 'Save Changes';
+  byId('fSite').value = entry.site;
+  byId('fAccountLabel').value = entry.accountLabel || '';
+  byId('fUrl').value = entry.url;
+  byId('fPassword').value = entry.password;
+  byId('fNotes').value = entry.notes;
+  byId('fieldsList').innerHTML = '';
+  (entry.fields.length ? entry.fields : [{ label: 'Email', value: '' }]).forEach(field => addFieldRow(field.label, field.value));
+  updateStrength();
+  byId('modalOverlay').classList.remove('hidden');
+}
+
+function closeModal() {
+  byId('modalOverlay').classList.add('hidden');
+}
+
+function addFieldRow(label = '', value = '') {
+  const row = document.createElement('div');
+  row.className = 'field-row';
+  row.innerHTML = `
+    <input class="input field-label-input" placeholder="Label" value="${escapeHtml(label)}">
+    <input class="input field-value-input" placeholder="Value" value="${escapeHtml(value)}">
+    <button class="remove-field" type="button" onclick="this.parentElement.remove()" title="Remove">${icon('close')}</button>`;
+  byId('fieldsList').appendChild(row);
+}
+
+async function saveEntry() {
+  if (!vaultUnlocked) return;
+  const site = byId('fSite').value.trim();
+  const password = byId('fPassword').value;
+  if (!site) {
+    alert('Please enter the website / app name.');
+    return;
+  }
+  if (!password) {
+    alert('Please enter a password.');
+    return;
+  }
+
+  const fields = [...document.querySelectorAll('.field-row')].map(row => {
+    const label = row.querySelector('.field-label-input').value.trim();
+    const value = row.querySelector('.field-value-input').value.trim();
+    return { label: label || 'Field', value };
+  }).filter(field => field.value);
+  const data = {
+    site,
+    accountLabel: byId('fAccountLabel').value.trim(),
+    url: byId('fUrl').value.trim(),
+    password,
+    fields,
+    notes: byId('fNotes').value.trim(),
+    updated: Date.now()
+  };
+  const previousEntries = entries;
+
+  if (editingId) entries = entries.map(entry => entry.id === editingId ? { ...entry, ...data } : entry);
+  else entries.unshift({ id: Date.now().toString(), ...data });
+
+  try {
+    await save();
+    closeModal();
+    render();
+    showToast(editingId ? 'Password updated' : 'Password saved');
+    editingId = null;
+  } catch (error) {
+    entries = previousEntries;
+    showToast('Could not save. Please try again.');
+  }
+}
+
+function generatePassword() {
+  const characters = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%&*';
+  let password = '';
+  for (let i = 0; i < 16; i++) password += characters[Math.floor(Math.random() * characters.length)];
+  byId('fPassword').value = password;
+  updateStrength();
+  showToast('Strong password generated');
+}
+
+function updateStrength() {
+  const password = byId('fPassword').value;
+  const passwordStrength = strength(password);
+  const fill = byId('strengthFill');
+  fill.style.width = passwordStrength.pct + '%';
+  fill.style.background = passwordStrength.color;
+  const text = byId('strengthText');
+  text.textContent = password ? passwordStrength.label : '—';
+  text.style.color = passwordStrength.color;
+}
+
+// EVENTS
+byId('addBtnTop').addEventListener('click', openAdd);
+var searchInput = byId('searchInput');
+var clearSearchBtn = byId('clearSearchBtn');
+searchInput.addEventListener('input', render);
+clearSearchBtn.addEventListener('click', () => {
+  searchInput.value = '';
+  render();
+  searchInput.focus();
+});
+byId('fPassword').addEventListener('input', updateStrength);
+byId('eyeBtnForm').addEventListener('click', () => {
+  const input = byId('fPassword');
+  input.type = input.type === 'password' ? 'text' : 'password';
+  byId('eyeBtnForm').innerHTML = icon(input.type === 'password' ? 'eye' : 'eyeOff');
+});
+byId('modalOverlay').addEventListener('click', event => {
+  if (event.target.id === 'modalOverlay') closeModal();
+});
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape') {
+    if (!byId('lockScreen').classList.contains('hidden') && authMode === 'unlock') backFromLock();
+    else closeModal();
+  }
+  if (!vaultUnlocked) return;
+  if (event.key === '/' && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA') {
+    event.preventDefault();
+    searchInput.focus();
+  }
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+    event.preventDefault();
+    searchInput.focus();
+  }
+});
+byId('lockBtn').addEventListener('click', lockVault);
+byId('lockBackBtn').addEventListener('click', backFromLock);
+bindAuthShowButton('masterShowBtn', 'masterInput');
+bindAuthShowButton('confirmShowBtn', 'confirmInput');
+byId('lockedHomeUnlockBtn').addEventListener('click', () => {
+  if (homeMode === 'setup') showSetupScreen();
+  else if (vaultMode === 'plain') showPlainUnlockScreen();
+  else showUnlockScreen();
+});
+
+['pointerdown', 'keydown', 'input'].forEach(eventName => {
+  document.addEventListener(eventName, noteActivity, { passive: true });
+});
+window.addEventListener('scroll', noteActivity, { passive: true });
+document.addEventListener('visibilitychange', handleVisibilityChange);
+window.addEventListener('pagehide', handlePageHide);
+window.addEventListener('pageshow', handlePageShow);
+window.addEventListener('storage', event => {
+  if (event.key === SESSION_INVALID_KEY && event.newValue && vaultUnlocked) lockVault();
+});
+
+async function initialize() {
+  const version = ++initializeVersion;
+  entries = [];
+  vaultUnlocked = false;
+  vaultMode = 'encrypted';
+  awayStartedAt = null;
+  clearIdleTimer();
+  let vaultRecord = null;
+  try {
+    const raw = localStorage.getItem(VAULT_STORAGE_KEY);
+    vaultRecord = raw ? JSON.parse(raw) : null;
+  } catch (error) {
+    showSetupScreen();
+    showAuthError('Browser storage is unavailable or damaged. Please check it and reload.');
+    return;
+  }
+  if (!vaultRecord) {
+    clearSession();
+    showSetupScreen();
+    return;
+  }
+  vaultMode = vaultRecord.mode === 'plain' ? 'plain' : 'encrypted';
+  if (vaultMode === 'plain') {
+    if (!hasValidPlainSession()) {
+      clearSession();
+      showPlainUnlockScreen();
+      return;
+    }
+    unlockPlainVault();
+    return;
+  }
+
+  // Show the password form immediately if session restoration is unsupported
+  // or fails; a valid recent session can replace it without a password prompt.
+  showUnlockScreen();
+  if (localStorage.getItem(SESSION_INVALID_KEY)) {
+    clearSession();
+    return;
+  }
+  try {
+    const restored = await restoreUnlockedSession();
+    if (version !== initializeVersion) return;
+    if (!restored && !vaultUnlocked) showUnlockScreen();
+  } catch (error) {
+    if (version !== initializeVersion) return;
+    clearSession();
+    showUnlockScreen();
+  }
+}
+
+initialize();
