@@ -339,6 +339,7 @@ final class MainScreen {
         clear.setOnClickListener(view -> {
             if (search.getText().length() == 0) listener.onSearchChanged("");
             else search.setText("");
+            search.requestFocus();
         });
         FrameLayout.LayoutParams clearParams = new FrameLayout.LayoutParams(
                 NativeUi.dp(context, 30), NativeUi.dp(context, 30), Gravity.END | Gravity.CENTER_VERTICAL);
