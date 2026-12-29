@@ -8,13 +8,14 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
+import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
-/** Native password-card list. */
+/** Native password-card list with card and per-entry label reordering. */
 public final class EntryAdapter extends RecyclerView.Adapter<EntryAdapter.Holder> {
     public interface Listener {
         void open(VaultEntry entry);
@@ -22,6 +23,8 @@ public final class EntryAdapter extends RecyclerView.Adapter<EntryAdapter.Holder
         void delete(VaultEntry entry);
         void copy(String value, String label);
         void togglePassword(VaultEntry entry);
+        void drag(Holder holder);
+        boolean fieldOrderChanged(VaultEntry entry);
     }
 
     private final List<VaultEntry> items;
@@ -70,8 +73,13 @@ public final class EntryAdapter extends RecyclerView.Adapter<EntryAdapter.Holder
         int muted = NativeUi.color(context, dark, "#64748B", "#94A3B8");
         int blue = NativeUi.color(context, dark, "#2563EB", "#60A5FA");
 
-        TextView grip = NativeUi.text(context, "↕  Hold to reorder", 12, muted);
+        TextView grip = NativeUi.text(context, "↕  Hold to reorder card", 12, muted);
         grip.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        grip.setLongClickable(true);
+        grip.setOnLongClickListener(view -> {
+            listener.drag(holder);
+            return true;
+        });
         holder.card.addView(grip, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -102,22 +110,34 @@ public final class EntryAdapter extends RecyclerView.Adapter<EntryAdapter.Holder
         holder.card.addView(passwordBox);
 
         if (!entry.fields.isEmpty()) {
-            holder.card.addView(NativeUi.text(context, "Labels & details", 12, blue));
-            for (VaultEntry.Field field : entry.fields) {
-                LinearLayout fieldRow = NativeUi.column(context);
-                NativeUi.padding(context, fieldRow, 0, 5);
-                LinearLayout fieldHead = NativeUi.row(context);
-                TextView label = NativeUi.text(context, field.label, 11, blue);
-                label.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-                fieldHead.addView(label, new LinearLayout.LayoutParams(0,
-                        ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-                Button fieldCopy = NativeUi.button(context, "Copy", false, dark);
-                fieldCopy.setOnClickListener(view -> listener.copy(field.value, field.label));
-                fieldHead.addView(fieldCopy);
-                fieldRow.addView(fieldHead);
-                fieldRow.addView(NativeUi.text(context, field.value, 15, primary));
-                holder.card.addView(fieldRow);
-            }
+            holder.card.addView(NativeUi.text(context, "Labels & details — hold a label to rearrange", 12, blue));
+            RecyclerView fieldList = new RecyclerView(context);
+            fieldList.setLayoutManager(new LinearLayoutManager(context));
+            fieldList.setNestedScrollingEnabled(false);
+            FieldAdapter fieldAdapter = new FieldAdapter(entry.fields, false, dark, new FieldAdapter.Listener() {
+                @Override public void copy(String value, String label) { listener.copy(value, label); }
+                @Override public void changed() {}
+            });
+            fieldList.setAdapter(fieldAdapter);
+            final List<List<VaultEntry.Field>> orderBeforeDrag = new ArrayList<>();
+            NativeReorder.attach(fieldList, fieldAdapter, new NativeReorder.Listener() {
+                @Override public void onMove(int from, int to) {
+                    if (orderBeforeDrag.isEmpty()) orderBeforeDrag.add(copyFields(entry.fields));
+                    fieldAdapter.moveItem(from, to);
+                }
+
+                @Override public void onDrop() {
+                    if (orderBeforeDrag.isEmpty()) return;
+                    List<VaultEntry.Field> previous = orderBeforeDrag.remove(0);
+                    if (!listener.fieldOrderChanged(entry)) {
+                        entry.fields.clear();
+                        entry.fields.addAll(previous);
+                        fieldAdapter.notifyDataSetChanged();
+                    }
+                }
+            });
+            holder.card.addView(fieldList, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
 
         LinearLayout actions = NativeUi.row(context);
@@ -135,6 +155,12 @@ public final class EntryAdapter extends RecyclerView.Adapter<EntryAdapter.Holder
         holder.card.setOnClickListener(view -> listener.open(entry));
     }
 
+    private static List<VaultEntry.Field> copyFields(List<VaultEntry.Field> source) {
+        List<VaultEntry.Field> result = new ArrayList<>();
+        for (VaultEntry.Field field : source) result.add(new VaultEntry.Field(field.label, field.value));
+        return result;
+    }
+
     private static String repeatDots(int length) {
         if (length <= 0) return "—";
         StringBuilder value = new StringBuilder();
@@ -147,7 +173,7 @@ public final class EntryAdapter extends RecyclerView.Adapter<EntryAdapter.Holder
         return items.size();
     }
 
-    static final class Holder extends RecyclerView.ViewHolder {
+    public static final class Holder extends RecyclerView.ViewHolder {
         final LinearLayout card;
 
         Holder(LinearLayout card) {

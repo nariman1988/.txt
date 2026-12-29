@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: write
 
 jobs:
   build-debug-apk:
@@ -53,7 +54,25 @@ jobs:
           cache-disabled: true
 
       - name: Build debug APK
-        run: gradle --no-daemon assembleDebug -PdebugVersionCode=${{ github.run_number }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set +e
+          gradle --no-daemon assembleDebug -PdebugVersionCode=${{ github.run_number }} > /tmp/txt-gradle.log 2>&1
+          status=$?
+          cat /tmp/txt-gradle.log
+          if [ "$status" -ne 0 ] && [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            pr_number="$(printf '%s' "$GITHUB_REF" | sed -n 's#refs/pull/\([0-9][0-9]*\)/.*#\1#p')"
+            if [ -n "$pr_number" ]; then
+              {
+                printf 'Temporary native build diagnostic\n\n```text\n'
+                tail -160 /tmp/txt-gradle.log
+                printf '\n```\n'
+              } > /tmp/txt-build-comment.md
+              gh pr comment "$pr_number" --body-file /tmp/txt-build-comment.md || true
+            fi
+          fi
+          exit "$status"
 
       - name: Verify debug APK signing
         run: |

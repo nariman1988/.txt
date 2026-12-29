@@ -15,7 +15,7 @@ The phone home-screen launcher is a full-bleed blue square with centered `.txt` 
 - Generate random or reference-based passwords with Weak, Fair, Good, or Strong presets. The reference is optional and can prefill Website / App.
 - Lock the vault and change or remove its master password.
 - Switch between light and dark themes.
-- Export readable text or password-protected encrypted `.txt` files, and import readable `.txt`/JSON exports.
+- Export readable text (`.txt`), JSON (`.json`), or password-protected encrypted `.txt` files, and import readable text/JSON or encrypted exports.
 
 ## Building
 
@@ -38,7 +38,7 @@ The debug APK is generated at `app/build/outputs/apk/debug/app-debug.apk`. The r
 
 When a master password is set, the vault is encrypted with **PBKDF2 (250,000 iterations, SHA-256)** and **AES-256-GCM**. Changes are encrypted again with a fresh initialization vector before being written to Android private preferences. If the master password is removed, or the vault is created without one, entries are stored unencrypted on the device.
 
-Readable exports use a notebook format:
+Readable `.txt` exports use a notebook format:
 
 ```text
 Example site -> password
@@ -48,7 +48,7 @@ Example site -> password
   Notes: A note
 ```
 
-`Site: password` is also accepted. Imports can contain multiple entries and optional indented details. Encrypted `.txt` exports contain a protected payload and require the export password. Readable exports contain sensitive information, so protect them as passwords.
+JSON exports contain an array of the same entry objects. `Site: password` is also accepted on import. Imports can contain multiple entries and optional indented details. Encrypted `.txt` exports contain a protected payload and require the export password. Readable exports contain sensitive information, so protect them as passwords.
 
 ## Android updates and debug signing
 
