@@ -62,9 +62,9 @@ The Android project uses Java 17, Android SDK 35, and Gradle 8.7. With Gradle in
 gradle --no-daemon assembleDebug
 ```
 
-The debug APK is generated at `app/build/outputs/apk/debug/app-debug.apk`. The repository does not include a Gradle wrapper; the GitHub Actions workflows provide the build environment. Local builds default to version code 2 and version name 1.2. To choose another version code, run `gradle --no-daemon assembleDebug -PdebugVersionCode=<number>`; CI uses its monotonically increasing workflow run number.
+The debug APK is generated at `app/build/outputs/apk/debug/app-debug.apk`. The repository does not include a Gradle wrapper; the GitHub Actions workflows provide the build environment. Local builds default to version code 2 and version name 1.2.1. To choose another version code, run `gradle --no-daemon assembleDebug -PdebugVersionCode=<number>`; CI uses its monotonically increasing workflow run number.
 
-On `main`, the APK workflow also publishes a versioned, non-prerelease GitHub release with the installable APK. The current release is [`.txt` 1.2](https://github.com/nariman1988/.txt/releases/tag/v1.2); the existing `debug-apk` prerelease continues to update its download link.
+On `main`, the APK workflow also publishes a versioned, non-prerelease GitHub release with the installable APK. The current release is [`.txt` 1.2.1](https://github.com/nariman1988/.txt/releases/tag/v1.2.1); the existing `debug-apk` prerelease continues to update its download link.
 
 For the web version, serve `index.html`, `app.js`, `features.js`, and `styles.css` from the same directory. No backend is required.
 
