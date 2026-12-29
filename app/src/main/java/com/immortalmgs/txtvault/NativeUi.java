@@ -222,8 +222,8 @@ final class NativeUi {
         view.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         view.setLayoutParams(new ViewGroup.LayoutParams(dp(context, sizeDp), dp(context, sizeDp)));
         view.setPadding(dp(context, 6), dp(context, 6), dp(context, 6), dp(context, 6));
-        view.setMinWidth(dp(context, sizeDp));
-        view.setMinHeight(dp(context, sizeDp));
+        view.setMinimumWidth(dp(context, sizeDp));
+        view.setMinimumHeight(dp(context, sizeDp));
         if (filled) {
             view.setBackground(box(context, sizeDp >= 40 ? 12 : 10,
                     cardBackground(context, dark), border(context, dark), 1));

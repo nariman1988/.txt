@@ -933,7 +933,6 @@ public class MainActivity extends AppCompatActivity {
         strengthAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         strengths.setAdapter(strengthAdapter);
         strengths.setSelection(2);
-        strengths.setSpinnerMode(Spinner.MODE_DROPDOWN);
         strengths.setBackground(NativeUi.box(this, 12, NativeUi.cardBackground(this, dark),
                 NativeUi.blueBorder(this, dark), 1));
         strengths.setPadding(NativeUi.dp(this, 12), NativeUi.dp(this, 10),
