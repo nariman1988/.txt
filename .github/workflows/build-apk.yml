@@ -22,11 +22,9 @@ jobs:
         run: |
           node --check app.js
           node --check features.js
-          node --check vendor/zip.min.js
           test -f app/src/main/AndroidManifest.xml
           test -f app/src/main/java/com/immortalmgs/txtvault/MainActivity.java
           test -f app/src/main/res/mipmap-mdpi/ic_launcher.png
-          test -f vendor/zip.min.js
           grep -q 'id="entryDetailTab"' index.html
           grep -q 'id="vaultMain"' index.html
           grep -q '<title>.txt</title>' index.html
@@ -55,11 +53,15 @@ jobs:
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
 
-      - name: Verify packaged ZIP runtime
+      - name: Verify packaged web assets
         run: |
-          test -f app/build/generated/assets/www/vendor/zip.min.js
+          test -f app/build/generated/assets/www/index.html
           unzip -Z1 app/build/outputs/apk/debug/app-debug.apk > /tmp/txt-apk-contents.txt
-          grep -q '^assets/www/vendor/zip.min.js$' /tmp/txt-apk-contents.txt
+          grep -q '^assets/www/index.html$' /tmp/txt-apk-contents.txt
+          if grep -q '^assets/www/vendor/' /tmp/txt-apk-contents.txt; then
+            echo 'Unexpected vendored runtime in APK'
+            exit 1
+          fi
 
       - name: Upload installable APK
         uses: actions/upload-artifact@v4
