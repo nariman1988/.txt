@@ -15,6 +15,8 @@ var textDecoder = new TextDecoder();
 var entries = [];
 var editingId = null;
 var detailEntryId = null;
+var deleteEntryId = null;
+var deleteBusy = false;
 var visiblePasswords = new Set();
 var vaultUnlocked = false;
 var vaultMode = 'encrypted';
@@ -550,6 +552,7 @@ function handlePageShow(event) {
 function lockVault() {
   if (typeof resetVaultFeatures === 'function') resetVaultFeatures();
   closeModal();
+  if (typeof resetDeleteConfirmation === 'function') resetDeleteConfirmation();
   detailEntryId = null;
   byId('entryDetailTab').classList.add('hidden');
   byId('vaultMain').classList.remove('hidden');
@@ -908,6 +911,10 @@ function renderEntryDetails() {
 }
 
 function handleAndroidBack() {
+  if (!byId('deleteModal').classList.contains('hidden')) {
+    closeDeleteConfirmation();
+    return true;
+  }
   if (!byId('modalOverlay').classList.contains('hidden')) {
     closeModal();
     return true;
@@ -985,20 +992,64 @@ function showToast(message) {
   toast._hideTimer = setTimeout(() => toast.classList.add('hidden'), 1800);
 }
 
-async function deleteEntry(id) {
+function deleteEntry(id) {
   const entry = entries.find(item => item.id === id);
-  if (!entry || !confirm(`Delete ${entry.site}? This cannot be undone.`)) return;
+  if (!entry || !vaultUnlocked) return;
+  deleteEntryId = id;
+  byId('deleteEntryName').textContent = entry.site;
+  byId('deleteModal').classList.remove('hidden');
+  setTimeout(() => {
+    if (!byId('deleteModal').classList.contains('hidden')) byId('deleteCancelBtn').focus();
+  }, 50);
+}
+
+function closeDeleteConfirmation() {
+  if (deleteBusy) return;
+  deleteEntryId = null;
+  byId('deleteModal').classList.add('hidden');
+}
+
+function resetDeleteConfirmation() {
+  deleteEntryId = null;
+  deleteBusy = false;
+  byId('deleteModal').classList.add('hidden');
+  byId('deleteConfirmBtn').disabled = false;
+  byId('deleteCancelBtn').disabled = false;
+}
+
+async function confirmDeleteEntry() {
+  if (!deleteEntryId || deleteBusy) return;
+  const id = deleteEntryId;
+  const entry = entries.find(item => item.id === id);
+  if (!entry) {
+    closeDeleteConfirmation();
+    return;
+  }
+
   const previousEntries = entries;
+  const previousVisiblePasswords = new Set(visiblePasswords);
+  const confirmButton = byId('deleteConfirmBtn');
+  const cancelButton = byId('deleteCancelBtn');
+  deleteBusy = true;
+  confirmButton.disabled = true;
+  cancelButton.disabled = true;
   entries = entries.filter(item => item.id !== id);
   visiblePasswords.delete(id);
   try {
     await save();
     render();
     if (detailEntryId) renderEntryDetails();
+    deleteBusy = false;
+    closeDeleteConfirmation();
     showToast('Deleted');
   } catch (error) {
     entries = previousEntries;
+    visiblePasswords = previousVisiblePasswords;
     showToast('Could not delete. Please try again.');
+  } finally {
+    deleteBusy = false;
+    confirmButton.disabled = false;
+    cancelButton.disabled = false;
   }
 }
 
@@ -1147,8 +1198,18 @@ byId('eyeBtnForm').addEventListener('click', () => {
 byId('modalOverlay').addEventListener('click', event => {
   if (event.target.id === 'modalOverlay') closeModal();
 });
+byId('deleteCloseBtn').addEventListener('click', closeDeleteConfirmation);
+byId('deleteCancelBtn').addEventListener('click', closeDeleteConfirmation);
+byId('deleteConfirmBtn').addEventListener('click', confirmDeleteEntry);
+byId('deleteModal').addEventListener('click', event => {
+  if (event.target.id === 'deleteModal') closeDeleteConfirmation();
+});
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape') {
+    if (!byId('deleteModal').classList.contains('hidden')) {
+      closeDeleteConfirmation();
+      return;
+    }
     if (detailEntryId) closeEntryDetails();
     else if (!byId('lockScreen').classList.contains('hidden') && authMode === 'unlock') backFromLock();
     else closeModal();
