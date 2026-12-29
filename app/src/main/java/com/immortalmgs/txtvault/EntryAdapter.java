@@ -196,8 +196,6 @@ public final class EntryAdapter extends RecyclerView.Adapter<EntryAdapter.Holder
         String displayed = visible ? entry.password : repeatDots(entry.password.length());
         TextView password = NativeUi.text(context, displayed, 16, NativeUi.primaryText(context, dark));
         password.setTypeface(android.graphics.Typeface.MONOSPACE);
-        password.setMaxLines(2);
-        password.setEllipsize(TextUtils.TruncateAt.END);
         passwordBox.addView(password);
         LinearLayout passwordActions = NativeUi.row(context);
         passwordActions.setGravity(android.view.Gravity.CENTER_VERTICAL);

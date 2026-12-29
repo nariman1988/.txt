@@ -585,7 +585,7 @@ public class MainActivity extends AppCompatActivity {
         emptyMessage.setGravity(Gravity.CENTER);
         state.addView(emptyMessage);
         state.addView(NativeUi.space(this, 16));
-        emptyAdd = NativeUi.button(this, "+ Add your first password", true, dark);
+        emptyAdd = NativeUi.buttonWithIcon(this, "Add password", true, dark, R.drawable.ic_plus);
         emptyAdd.setOnClickListener(view -> showEditor(null, "", ""));
         state.addView(emptyAdd);
         state.addView(NativeUi.space(this, 18));
@@ -598,7 +598,9 @@ public class MainActivity extends AppCompatActivity {
                 NativeUi.dp(this, 14), NativeUi.dp(this, 8));
         example.setGravity(Gravity.CENTER);
         state.addView(example);
-        return state;
+        ScrollView scroll = scrollContainer(state);
+        scroll.setVerticalScrollBarEnabled(false);
+        return scroll;
     }
 
     private View buildFooter() {
@@ -1319,8 +1321,8 @@ public class MainActivity extends AppCompatActivity {
         cancel.setOnClickListener(cancelEditor);
         actions.addView(cancel, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        Button save = NativeUi.buttonWithIcon(this, entry == null ? "Save Password" : "Save Changes",
-                true, dark, entry == null ? R.drawable.ic_plus : R.drawable.ic_edit);
+        Button save = NativeUi.buttonWithIcon(this, "Save", true, dark,
+                entry == null ? R.drawable.ic_plus : R.drawable.ic_edit);
         save.setOnClickListener(view -> saveEditedEntry(entry, site, account, url, password, notes, fieldAdapter));
         actions.addView(save, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1));
