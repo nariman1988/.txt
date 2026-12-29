@@ -4,7 +4,7 @@
 
 ## What it looks like
 
-The app uses a clean blue interface with a `.txt` brand mark, a search bar, password cards, and a sidebar for security and file actions. Light and dark themes are available from the toolbar and lock screens; the selected theme is saved on the device, with the system preference used until a choice is made. Passwords are hidden by default and can be shown or copied individually. Add/edit forms, account details, notes, password-strength feedback, and lock/unlock screens are included.
+The app uses a clean blue interface with a `.txt` brand mark, a search bar, password cards, and a sidebar for appearance, security, and file actions. Light and dark themes are available from the sidebar; the selected theme is saved on the device, with the system preference used until a choice is made. Passwords are hidden by default and can be shown or copied individually. Add/edit forms, account details, notes, password-strength feedback, and lock/unlock screens are included.
 
 The phone home-screen launcher is a full-bleed blue square with centered `.txt` lettering and no border. The in-app branding is separate from the launcher resource.
 
