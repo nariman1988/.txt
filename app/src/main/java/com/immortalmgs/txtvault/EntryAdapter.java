@@ -3,14 +3,15 @@ package com.immortalmgs.txtvault;
 import android.content.Context;
 import android.graphics.Color;
 import android.text.TextUtils;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
-import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import java.text.SimpleDateFormat;
@@ -20,7 +21,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
-/** Native password cards using the original white-and-blue visual language. */
+/** Native password cards using the reference white-and-blue visual language. */
 public final class EntryAdapter extends RecyclerView.Adapter<EntryAdapter.Holder> {
     public interface Listener {
         void open(VaultEntry entry);
@@ -29,6 +30,7 @@ public final class EntryAdapter extends RecyclerView.Adapter<EntryAdapter.Holder
         void copy(String value, String label);
         void togglePassword(VaultEntry entry);
         void drag(Holder holder);
+        void move(VaultEntry entry, int direction);
         boolean fieldOrderChanged(VaultEntry entry);
     }
 
@@ -62,9 +64,9 @@ public final class EntryAdapter extends RecyclerView.Adapter<EntryAdapter.Holder
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         RecyclerView.LayoutParams params = (RecyclerView.LayoutParams) card.getLayoutParams();
         params.setMargins(NativeUi.dp(context, 2), 0, NativeUi.dp(context, 2), NativeUi.dp(context, 18));
-        NativeUi.padding(context, card, 22, 22);
+        NativeUi.padding(context, card, 20, 20);
         card.setBackground(NativeUi.box(context, 22, NativeUi.cardBackground(context, dark),
-                NativeUi.blueBorder(context, dark), 2));
+                NativeUi.blueBorder(context, dark), 1));
         card.setElevation(NativeUi.dp(context, 2));
         return new Holder(card);
     }
@@ -84,21 +86,28 @@ public final class EntryAdapter extends RecyclerView.Adapter<EntryAdapter.Holder
         Context context = holder.card.getContext();
         holder.card.removeAllViews();
 
+        boolean compact = context.getResources().getDisplayMetrics().widthPixels
+                < NativeUi.dp(context, 600);
         LinearLayout head = NativeUi.row(context);
         TextView grip = NativeUi.text(context, "↕", 18, NativeUi.subtleText(context, dark));
-        grip.setGravity(android.view.Gravity.CENTER);
+        grip.setGravity(Gravity.CENTER);
+        grip.setContentDescription("Hold to reorder password");
         grip.setLongClickable(true);
         grip.setOnLongClickListener(view -> {
             listener.drag(holder);
             return true;
         });
-        head.addView(grip, new LinearLayout.LayoutParams(NativeUi.dp(context, 32), NativeUi.dp(context, 44)));
+        head.addView(grip, new LinearLayout.LayoutParams(NativeUi.dp(context, 28),
+                NativeUi.dp(context, 44)));
 
         String initial = entry.site == null || entry.site.trim().length() == 0
                 ? "?" : entry.site.trim().substring(0, 1).toUpperCase(Locale.US);
         TextView avatar = NativeUi.avatar(context, initial, dark, 46);
+        avatar.setContentDescription("Open details for " + entry.site);
         avatar.setOnClickListener(view -> listener.open(entry));
-        head.addView(avatar, new LinearLayout.LayoutParams(NativeUi.dp(context, 46), NativeUi.dp(context, 46)));
+        head.addView(avatar, new LinearLayout.LayoutParams(NativeUi.dp(context, 46),
+                NativeUi.dp(context, 46)));
+        head.addView(new View(context), new LinearLayout.LayoutParams(NativeUi.dp(context, 12), 1));
 
         LinearLayout titleGroup = NativeUi.column(context);
         TextView site = NativeUi.text(context, entry.site, 18, NativeUi.primaryText(context, dark));
@@ -115,31 +124,42 @@ public final class EntryAdapter extends RecyclerView.Adapter<EntryAdapter.Holder
         head.addView(titleGroup, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1));
 
-        boolean compact = context.getResources().getDisplayMetrics().widthPixels < NativeUi.dp(context, 600);
         LinearLayout actions = NativeUi.row(context);
-        actions.setGravity(compact ? android.view.Gravity.END : android.view.Gravity.START);
-        Button edit = NativeUi.smallButton(context, "Edit", false, dark);
-        NativeUi.setIcon(edit, R.drawable.ic_edit, NativeUi.blue(context, dark), 16);
+        actions.setGravity(Gravity.END);
+        ImageButton up = NativeUi.iconButton(context, R.drawable.ic_arrow_up,
+                NativeUi.mutedText(context, dark), "Move password up", 30);
+        up.setEnabled(position > 0);
+        up.setOnClickListener(view -> listener.move(entry, -1));
+        actions.addView(up);
+        actions.addView(new View(context), new LinearLayout.LayoutParams(NativeUi.dp(context, 10), 1));
+        ImageButton down = NativeUi.iconButton(context, R.drawable.ic_arrow_down,
+                NativeUi.mutedText(context, dark), "Move password down", 30);
+        down.setEnabled(position < items.size() - 1);
+        down.setOnClickListener(view -> listener.move(entry, 1));
+        actions.addView(down);
+        actions.addView(new View(context), new LinearLayout.LayoutParams(NativeUi.dp(context, 10), 1));
+        ImageButton edit = NativeUi.iconButton(context, R.drawable.ic_edit,
+                NativeUi.mutedText(context, dark), "Edit " + entry.site, 30);
         edit.setOnClickListener(view -> listener.edit(entry));
         actions.addView(edit);
-        Button delete = NativeUi.smallButton(context, "Delete", false, dark);
-        int deleteColor = Color.parseColor(dark ? "#F87171" : "#DC2626");
-        delete.setTextColor(deleteColor);
-        NativeUi.setIcon(delete, R.drawable.ic_delete, deleteColor, 16);
+        actions.addView(new View(context), new LinearLayout.LayoutParams(NativeUi.dp(context, 10), 1));
+        ImageButton delete = NativeUi.iconButton(context, R.drawable.ic_delete,
+                Color.parseColor(dark ? "#F87171" : "#64748B"), "Delete " + entry.site, 30);
         delete.setOnClickListener(view -> listener.delete(entry));
         actions.addView(delete);
+
         if (!compact) head.addView(actions);
         holder.card.addView(head);
         if (compact) {
             LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            actionParams.setMargins(0, NativeUi.dp(context, 10), 0, 0);
-            actions.setGravity(android.view.Gravity.END);
+            actionParams.setMargins(0, NativeUi.dp(context, 6), 0, 0);
             holder.card.addView(actions, actionParams);
         }
-        holder.card.addView(NativeUi.space(context, 16));
+        holder.card.addView(NativeUi.space(context, 14));
 
-        boolean wide = context.getResources().getDisplayMetrics().widthPixels >= NativeUi.dp(context, 820);
+        boolean wide = context.getResources().getDisplayMetrics().widthPixels
+                >= NativeUi.dp(context, 820);
         LinearLayout body = wide ? NativeUi.row(context) : NativeUi.column(context);
         LinearLayout details = NativeUi.column(context);
         LinearLayout detailsHead = NativeUi.row(context);
@@ -152,18 +172,24 @@ public final class EntryAdapter extends RecyclerView.Adapter<EntryAdapter.Holder
         openDetails.setOnClickListener(view -> listener.open(entry));
         detailsHead.addView(openDetails);
         details.addView(detailsHead);
+        details.addView(NativeUi.space(context, 6));
 
         if (entry.fields.isEmpty()) {
-            details.addView(NativeUi.text(context, "No additional fields", 14,
+            LinearLayout emptyRow = NativeUi.row(context);
+            emptyRow.addView(NativeUi.pill(context, "Details", dark));
+            emptyRow.addView(new View(context), new LinearLayout.LayoutParams(NativeUi.dp(context, 12), 1));
+            emptyRow.addView(NativeUi.text(context, "No additional fields", 14,
                     NativeUi.subtleText(context, dark)));
+            details.addView(emptyRow);
         } else {
             RecyclerView fieldList = new RecyclerView(context);
-            fieldList.setLayoutManager(new LinearLayoutManager(context));
+            fieldList.setLayoutManager(new androidx.recyclerview.widget.LinearLayoutManager(context));
             fieldList.setNestedScrollingEnabled(false);
-            FieldAdapter fieldAdapter = new FieldAdapter(entry.fields, false, dark, new FieldAdapter.Listener() {
-                @Override public void copy(String value, String label) { listener.copy(value, label); }
-                @Override public void changed() {}
-            });
+            FieldAdapter fieldAdapter = new FieldAdapter(entry.fields, FieldAdapter.PREVIEW, dark,
+                    new FieldAdapter.Listener() {
+                        @Override public void copy(String value, String label) { listener.copy(value, label); }
+                        @Override public void changed() {}
+                    });
             fieldList.setAdapter(fieldAdapter);
             final List<List<VaultEntry.Field>> orderBeforeDrag = new ArrayList<>();
             NativeReorder.attach(fieldList, fieldAdapter, new NativeReorder.Listener() {
@@ -171,7 +197,6 @@ public final class EntryAdapter extends RecyclerView.Adapter<EntryAdapter.Holder
                     if (orderBeforeDrag.isEmpty()) orderBeforeDrag.add(copyFields(entry.fields));
                     fieldAdapter.moveItem(from, to);
                 }
-
                 @Override public void onDrop() {
                     if (orderBeforeDrag.isEmpty()) return;
                     List<VaultEntry.Field> previous = orderBeforeDrag.remove(0);
@@ -189,30 +214,42 @@ public final class EntryAdapter extends RecyclerView.Adapter<EntryAdapter.Holder
         LinearLayout passwordBox = NativeUi.column(context);
         NativeUi.padding(context, passwordBox, 16, 16);
         passwordBox.setBackground(NativeUi.box(context, 16, NativeUi.blueSurface(context, dark),
-                NativeUi.blueBorder(context, dark), 1));
+                NativeUi.blueBorder(context, dark), 2));
+        if (entry.accountLabel.length() > 0) {
+            TextView account = NativeUi.pill(context, entry.accountLabel, dark);
+            account.setBackground(NativeUi.pill(context, NativeUi.cardBackground(context, dark),
+                    NativeUi.blueBorder(context, dark), 1));
+            passwordBox.addView(account);
+            passwordBox.addView(NativeUi.space(context, 8));
+        }
         TextView passwordLabel = NativeUi.sectionLabel(context, "Password", dark);
         passwordBox.addView(passwordLabel);
+        passwordBox.addView(NativeUi.space(context, 6));
         boolean visible = visiblePasswords.contains(entry.id);
         String displayed = visible ? entry.password : repeatDots(entry.password.length());
-        TextView password = NativeUi.text(context, displayed, 16, NativeUi.primaryText(context, dark));
+        TextView password = NativeUi.text(context, displayed, 15, NativeUi.primaryText(context, dark));
         password.setTypeface(android.graphics.Typeface.MONOSPACE);
+        password.setLineSpacing(0, 1.3f);
         passwordBox.addView(password);
         LinearLayout passwordActions = NativeUi.row(context);
-        passwordActions.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        Button show = NativeUi.smallButton(context, visible ? "Hide" : "Show", false, dark);
-        show.setMinimumWidth(0);
-        NativeUi.setIcon(show, R.drawable.ic_eye, NativeUi.blue(context, dark), 16);
+        passwordActions.setGravity(Gravity.CENTER_VERTICAL);
+        Button show = NativeUi.passwordAction(context, visible ? "Hide" : "Show", false, dark,
+                visible ? R.drawable.ic_eye_off : R.drawable.ic_eye);
         show.setOnClickListener(view -> listener.togglePassword(entry));
-        passwordActions.addView(show);
-        Button copy = NativeUi.smallButton(context, "Copy", true, dark);
-        NativeUi.setIcon(copy, R.drawable.ic_copy, Color.WHITE, 16);
+        passwordActions.addView(show, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        passwordActions.addView(new View(context), new LinearLayout.LayoutParams(NativeUi.dp(context, 6), 1));
+        Button copy = NativeUi.passwordAction(context, "Copy", true, dark, R.drawable.ic_copy);
         copy.setOnClickListener(view -> listener.copy(entry.password, entry.site + " password"));
-        passwordActions.addView(copy);
-        passwordBox.addView(passwordActions);
+        passwordActions.addView(copy, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        passwordBox.addView(passwordActions, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         if (wide) {
             body.addView(details, new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            body.addView(new View(context), new LinearLayout.LayoutParams(NativeUi.dp(context, 20), 1));
             body.addView(passwordBox, new LinearLayout.LayoutParams(NativeUi.dp(context, 300),
                     ViewGroup.LayoutParams.WRAP_CONTENT));
         } else {
@@ -222,8 +259,8 @@ public final class EntryAdapter extends RecyclerView.Adapter<EntryAdapter.Holder
         }
         holder.card.addView(body);
 
-        View divider = NativeUi.divider(context, dark);
-        holder.card.addView(divider, new LinearLayout.LayoutParams(
+        holder.card.addView(NativeUi.space(context, 14));
+        holder.card.addView(NativeUi.divider(context, dark), new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 1));
         LinearLayout foot = NativeUi.row(context);
         foot.setPadding(0, NativeUi.dp(context, 12), 0, 0);

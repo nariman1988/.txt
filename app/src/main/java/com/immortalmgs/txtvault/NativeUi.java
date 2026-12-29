@@ -6,12 +6,17 @@ import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -20,7 +25,7 @@ import androidx.core.graphics.drawable.DrawableCompat;
 
 import java.util.Locale;
 
-/** Native-view helpers for the original minimal white-and-blue design. */
+/** Native-view helpers for the original white-and-blue design. */
 final class NativeUi {
     private NativeUi() {}
 
@@ -78,6 +83,13 @@ final class NativeUi {
 
     static GradientDrawable pill(Context context, int fill, int stroke, int strokeWidth) {
         return box(context, 999, fill, stroke, strokeWidth);
+    }
+
+    static GradientDrawable dashedBox(Context context, int radius, int fill, int stroke,
+                                      int strokeWidth) {
+        GradientDrawable drawable = box(context, radius, fill, stroke, 0);
+        drawable.setStroke(dp(context, strokeWidth), stroke, dp(context, 8), dp(context, 5));
+        return drawable;
     }
 
     static TextView text(Context context, String value, float size, int color) {
@@ -159,6 +171,81 @@ final class NativeUi {
         return view;
     }
 
+    /** Compact outlined action used by password and generator controls. */
+    static Button outlineButton(Context context, String label, boolean dark, int iconRes) {
+        Button view = button(context, label, false, dark);
+        view.setTextColor(primaryText(context, dark));
+        view.setBackground(box(context, 12, cardBackground(context, dark), blueBorder(context, dark), 1));
+        view.setMinHeight(dp(context, 40));
+        view.setPadding(dp(context, 12), dp(context, 8), dp(context, 12), dp(context, 8));
+        if (iconRes != 0) setIcon(view, iconRes, blue(context, dark), 18);
+        return view;
+    }
+
+    /** Equal-height Show/Copy style action used inside password panels. */
+    static Button passwordAction(Context context, String label, boolean primary, boolean dark, int iconRes) {
+        Button view = button(context, label, primary, dark);
+        view.setTextSize(13);
+        view.setMinHeight(dp(context, 40));
+        view.setPadding(dp(context, 8), dp(context, 8), dp(context, 8), dp(context, 8));
+        if (primary) {
+            view.setBackground(box(context, 10, color(context, dark, "#2563EB", "#2563EB"),
+                    color(context, dark, "#2563EB", "#2563EB"), 0));
+            setIcon(view, iconRes, Color.WHITE, 18);
+        } else {
+            view.setTextColor(primaryText(context, dark));
+            view.setBackground(box(context, 10, cardBackground(context, dark), blueBorder(context, dark), 1));
+            setIcon(view, iconRes, primaryText(context, dark), 18);
+        }
+        return view;
+    }
+
+    static ImageButton iconButton(Context context, int iconRes, int color, String description,
+                                  int sizeDp) {
+        return iconButton(context, iconRes, color, description, sizeDp, false);
+    }
+
+    static ImageButton iconButton(Context context, int iconRes, int color, String description,
+                                  int sizeDp, boolean filled) {
+        return iconButton(context, iconRes, color, description, sizeDp, filled, false);
+    }
+
+    static ImageButton iconButton(Context context, int iconRes, int color, String description,
+                                  int sizeDp, boolean filled, boolean dark) {
+        ImageButton view = new ImageButton(context);
+        Drawable drawable = ContextCompat.getDrawable(context, iconRes);
+        if (drawable != null) {
+            DrawableCompat.setTint(drawable, color);
+            view.setImageDrawable(drawable);
+        }
+        view.setContentDescription(description);
+        view.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        view.setLayoutParams(new ViewGroup.LayoutParams(dp(context, sizeDp), dp(context, sizeDp)));
+        view.setPadding(dp(context, 6), dp(context, 6), dp(context, 6), dp(context, 6));
+        view.setMinimumWidth(dp(context, sizeDp));
+        view.setMinimumHeight(dp(context, sizeDp));
+        if (filled) {
+            view.setBackground(box(context, sizeDp >= 40 ? 12 : 10,
+                    cardBackground(context, dark), border(context, dark), 1));
+        } else {
+            view.setBackground(box(context, 10, Color.TRANSPARENT, Color.TRANSPARENT, 0));
+        }
+        return view;
+    }
+
+    static ImageView iconView(Context context, int iconRes, int color, int sizeDp) {
+        ImageView view = new ImageView(context);
+        Drawable drawable = ContextCompat.getDrawable(context, iconRes);
+        if (drawable != null) {
+            DrawableCompat.setTint(drawable, color);
+            view.setImageDrawable(drawable);
+        }
+        int size = dp(context, sizeDp);
+        view.setLayoutParams(new ViewGroup.LayoutParams(size, size));
+        view.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        return view;
+    }
+
     static void setIcon(TextView view, int iconRes, int color, int sizeDp) {
         Drawable drawable = ContextCompat.getDrawable(view.getContext(), iconRes);
         if (drawable == null) return;
@@ -196,6 +283,21 @@ final class NativeUi {
         return view;
     }
 
+    static TextView fieldLabel(Context context, String value, boolean required, boolean dark) {
+        String label = value.toUpperCase(Locale.US) + (required ? " *" : "");
+        SpannableString text = new SpannableString(label);
+        if (required) {
+            int start = label.length() - 1;
+            text.setSpan(new ForegroundColorSpan(color(context, dark, "#DC2626", "#F87171")),
+                    start, label.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        TextView view = text(context, "", 12, mutedText(context, dark));
+        view.setText(text);
+        view.setTypeface(Typeface.DEFAULT_BOLD);
+        view.setLetterSpacing(0.05f);
+        return view;
+    }
+
     static View divider(Context context, boolean dark) {
         View view = new View(context);
         view.setBackgroundColor(border(context, dark));
@@ -226,7 +328,7 @@ final class NativeUi {
                 color(context, dark, "#2563EB", "#2563EB"),
                 color(context, dark, "#2563EB", "#2563EB"), 0));
         view.setLayoutParams(new ViewGroup.LayoutParams(dp(context, size), dp(context, size)));
-        view.setElevation(dp(context, 4));
+        view.setElevation(dp(context, big ? 8 : 4));
         return view;
     }
 
