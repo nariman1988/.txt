@@ -4,7 +4,7 @@
 
 ## What it looks like
 
-The app uses a clean blue interface with a `.txt` brand mark, a search bar, password cards, and a sidebar for security and file actions. Light and dark themes are available from the toolbar and lock screens; the selected theme is saved on the device, with the system preference used until a choice is made. Passwords are hidden by default and can be shown or copied individually. Add/edit forms, account details, notes, password-strength feedback, and lock/unlock screens are included.
+The app uses a clean blue interface with a `.txt` brand mark, a search bar, password cards, and a sidebar for appearance, security, and file actions. Light and dark themes are available from the sidebar; the selected theme is saved on the device, with the system preference used until a choice is made. Passwords are hidden by default and can be shown or copied individually. Add/edit forms, account details, notes, password-strength feedback, and lock/unlock screens are included.
 
 The phone home-screen launcher is a full-bleed blue square with centered `.txt` lettering and no border. The in-app branding is separate from the launcher resource.
 
@@ -62,9 +62,9 @@ The Android project uses Java 17, Android SDK 35, and Gradle 8.7. With Gradle in
 gradle --no-daemon assembleDebug
 ```
 
-The debug APK is generated at `app/build/outputs/apk/debug/app-debug.apk`. The repository does not include a Gradle wrapper; the GitHub Actions workflows provide the build environment. Local builds default to version code 2 and version name 1.2. To choose another version code, run `gradle --no-daemon assembleDebug -PdebugVersionCode=<number>`; CI uses its monotonically increasing workflow run number.
+The debug APK is generated at `app/build/outputs/apk/debug/app-debug.apk`. The repository does not include a Gradle wrapper; the GitHub Actions workflows provide the build environment. Local builds default to version code 2 and version name 1.2.1. To choose another version code, run `gradle --no-daemon assembleDebug -PdebugVersionCode=<number>`; CI uses its monotonically increasing workflow run number.
 
-On `main`, the APK workflow also publishes a versioned, non-prerelease GitHub release with the installable APK. The current release is [`.txt` 1.2](https://github.com/nariman1988/.txt/releases/tag/v1.2); the existing `debug-apk` prerelease continues to update its download link.
+On `main`, the APK workflow also publishes a versioned, non-prerelease GitHub release with the installable APK. The current release is [`.txt` 1.2.1](https://github.com/nariman1988/.txt/releases/tag/v1.2.1); the existing `debug-apk` prerelease continues to update its download link.
 
 For the web version, serve `index.html`, `app.js`, `features.js`, and `styles.css` from the same directory. No backend is required.
 

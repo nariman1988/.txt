@@ -62,7 +62,7 @@ function applyTheme(theme, persist = false) {
     button.setAttribute('aria-label', label);
     button.title = label;
     const text = button.querySelector('.theme-toggle-label');
-    if (text) text.textContent = dark ? 'Light' : 'Dark';
+    if (text) text.textContent = dark ? 'Light mode' : 'Dark mode';
   });
   const themeColor = document.querySelector('meta[name="theme-color"]');
   if (themeColor) themeColor.setAttribute('content', dark ? '#0F172A' : '#2563EB');
