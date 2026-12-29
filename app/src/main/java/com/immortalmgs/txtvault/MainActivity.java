@@ -166,6 +166,7 @@ public class MainActivity extends Activity {
                 }
             }
             if (uris.isEmpty() && data.getData() != null) uris.add(data.getData());
+            if (uris.isEmpty() && data.getDataString() != null) uris.add(Uri.parse(data.getDataString()));
             callback.onReceiveValue(uris.isEmpty() ? null : uris.toArray(new Uri[0]));
             return;
         }

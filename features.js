@@ -427,7 +427,7 @@ function parseTextExport(text) {
 }
 
 function parseImportPayload(text) {
-  const trimmed = text.trim();
+  const trimmed = String(text || '').replace(/^\uFEFF/, '').trim();
   try {
     const data = JSON.parse(trimmed);
     if (data && data.format === '.txt-encrypted') return { encrypted: true, record: data };
@@ -648,14 +648,27 @@ async function downloadCurrentExport(event) {
   showToast('Download requested — if blocked, use Copy text');
 }
 
-function readFileText(file) {
-  if (file.text) return file.text();
+function readFileWithReader(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result || ''));
     reader.onerror = () => reject(reader.error || new Error('File read failed'));
     reader.readAsText(file);
   });
+}
+
+async function readFileText(file) {
+  if (!file) throw new Error('No file selected');
+  if (typeof file.text === 'function') {
+    try {
+      const text = await file.text();
+      if (text) return String(text);
+    } catch (error) {
+      // Some Android WebViews expose File.text() but reject content:// files.
+      // FileReader below handles those files as well as older browsers.
+    }
+  }
+  return readFileWithReader(file);
 }
 
 function updateImportSource(text = byId('importText').value, showErrors = false) {
@@ -703,6 +716,19 @@ async function importVault() {
   clearFeatureError('importError');
   let source = byId('importText').value;
   if (!source.trim() && pendingImport) source = pendingImport.rawText;
+  const selectedFile = byId('importFile').files && byId('importFile').files[0];
+  if (!source.trim() && selectedFile) {
+    try {
+      // Android file pickers do not always dispatch the input change event
+      // before Import is tapped. Read the selected file on demand as well.
+      source = await readFileText(selectedFile);
+      byId('importText').value = source;
+      updateImportSource(source, true);
+    } catch (error) {
+      showFeatureError('importError', 'Could not read the selected file. Choose it again or paste its text.');
+      return;
+    }
+  }
   if (!source.trim()) {
     showFeatureError('importError', 'Choose an export file or paste export text first.');
     return;
