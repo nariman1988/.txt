@@ -16,7 +16,6 @@ var textDecoder = new TextDecoder();
 var entries = [];
 var entryReorderBusy = false;
 var entryFieldReorderBusy = false;
-var draggedEntryId = null;
 var editingId = null;
 var detailEntryId = null;
 var deleteEntryId = null;
@@ -606,6 +605,7 @@ function handlePageShow(event) {
 }
 
 function lockVault() {
+  if (typeof cancelReorderDrag === 'function') cancelReorderDrag();
   if (typeof resetVaultFeatures === 'function') resetVaultFeatures();
   closeModal();
   if (typeof resetDeleteConfirmation === 'function') resetDeleteConfirmation();
@@ -819,18 +819,24 @@ function strength(pw) {
 
 function entryFieldsHtml(entry, includeCopy = false, reorder = false) {
   if (!entry.fields.length) {
-    return `<span class="detail-row"><span class="detail-label">Details</span><span class="detail-value empty">No additional fields</span></span>`;
+    return `<span class="detail-row detail-row-empty"><span class="detail-label">Details</span><span class="detail-value empty">No additional fields</span></span>`;
   }
-  return entry.fields.map((field, index) => `
-    <span class="detail-row">
-      <span class="detail-label">${escapeHtml(field.label)}</span>
+  return entry.fields.map((field, index) => {
+    const copyButton = includeCopy ? `<button class="copy-btn" type="button" onclick="event.stopPropagation();copyText('${escapeJs(field.value)}')" title="Copy ${escapeHtml(field.label)} value" aria-label="Copy ${escapeHtml(field.label)} value">${icon('copy')} Copy</button>` : '';
+    if (reorder) {
+      return `<span class="detail-row detail-field-row" data-label-reorder data-entry-id="${escapeHtml(entry.id)}" data-field-index="${index}">
+        <span class="detail-row-top">
+          <span class="detail-label" data-label-drag-handle role="button" tabindex="0" aria-label="Hold to reorder ${escapeHtml(field.label)}; use arrow keys" title="Hold to rearrange">${escapeHtml(field.label)}</span>
+          ${copyButton}
+        </span>
+        <span class="detail-value">${escapeHtml(field.value)}</span>
+      </span>`;
+    }
+    return `<span class="detail-row card-field-row" data-label-reorder data-entry-id="${escapeHtml(entry.id)}" data-field-index="${index}">
+      <span class="detail-label" data-label-drag-handle title="Hold to rearrange">${escapeHtml(field.label)}</span>
       <span class="detail-value">${escapeHtml(field.value)}</span>
-      ${includeCopy ? `<button class="copy-btn" type="button" onclick="event.stopPropagation();copyText('${escapeJs(field.value)}')" title="Copy">${icon('copy')} Copy</button>` : ''}
-      ${reorder ? `<span class="detail-reorder">
-        <button class="detail-move" type="button" onclick="event.stopPropagation();moveEntryField('${escapeJs(entry.id)}', ${index}, -1)" title="Move label up" aria-label="Move ${escapeHtml(field.label)} up">↑</button>
-        <button class="detail-move" type="button" onclick="event.stopPropagation();moveEntryField('${escapeJs(entry.id)}', ${index}, 1)" title="Move label down" aria-label="Move ${escapeHtml(field.label)} down">↓</button>
-      </span>` : ''}
-    </span>`).join('');
+    </span>`;
+  }).join('');
 }
 
 function getVisibleEntries() {
@@ -839,6 +845,7 @@ function getVisibleEntries() {
 }
 
 function render() {
+  if (typeof cancelReorderDrag === 'function') cancelReorderDrag();
   if (!vaultUnlocked) return;
   const query = byId('searchInput').value.trim().toLowerCase();
   const list = byId('list');
@@ -870,17 +877,15 @@ function render() {
     const fieldsHtml = entryFieldsHtml(entry);
 
     return `
-    <article class="card" data-entry-id="${escapeHtml(entry.id)}" style="animation-delay:${index * 60}ms">
+    <article class="card" data-entry-id="${escapeHtml(entry.id)}" data-card-reorder style="animation-delay:${index * 60}ms">
       <div class="card-head">
-        <span class="drag-handle" draggable="true" data-drag-handle role="button" tabindex="0" aria-label="Drag or use arrow keys to reorder ${escapeHtml(entry.site)}" title="Drag to rearrange">↕</span>
+        <span class="drag-handle" data-drag-handle role="button" tabindex="0" aria-label="Hold to reorder ${escapeHtml(entry.site)}; use arrow keys" title="Hold to rearrange">↕</span>
         <button class="avatar avatar-trigger" type="button" onclick="openEntryDetails('${escapeJs(entry.id)}')" aria-label="Open details for ${escapeHtml(entry.site)}" title="Open full details">${escapeHtml(initial)}</button>
         <div class="card-title">
           <h3>${escapeHtml(entry.site)}</h3>
           <span>${escapeHtml(entry.url)}</span>
         </div>
         <div class="card-actions">
-          <button class="mini-btn reorder-btn" type="button" data-move-entry="-1" title="Move up" aria-label="Move ${escapeHtml(entry.site)} up">↑</button>
-          <button class="mini-btn reorder-btn" type="button" data-move-entry="1" title="Move down" aria-label="Move ${escapeHtml(entry.site)} down">↓</button>
           <button class="mini-btn" type="button" onclick="openEdit('${escapeJs(entry.id)}')" title="Edit">${icon('edit')}</button>
           <button class="mini-btn danger" type="button" onclick="deleteEntry('${escapeJs(entry.id)}')" title="Delete">${icon('trash')}</button>
         </div>
@@ -915,6 +920,7 @@ function render() {
 
 function openEntryDetails(id) {
   if (!vaultUnlocked) return;
+  if (typeof cancelReorderDrag === 'function') cancelReorderDrag();
   const entry = entries.find(item => item.id === id);
   if (!entry) return;
   detailEntryId = id;
@@ -925,6 +931,7 @@ function openEntryDetails(id) {
 }
 
 function closeEntryDetails() {
+  if (typeof cancelReorderDrag === 'function') cancelReorderDrag();
   const wasOpen = Boolean(detailEntryId) || !byId('entryDetailTab').classList.contains('hidden');
   detailEntryId = null;
   byId('entryDetailTab').classList.add('hidden');
@@ -937,6 +944,7 @@ function closeEntryDetails() {
 }
 
 function renderEntryDetails() {
+  if (typeof cancelReorderDrag === 'function') cancelReorderDrag();
   const entry = entries.find(item => item.id === detailEntryId);
   if (!entry) {
     closeEntryDetails();
@@ -972,6 +980,10 @@ function renderEntryDetails() {
 }
 
 function handleAndroidBack() {
+  if (reorderGesture || reorderDrag) {
+    cancelReorderDrag();
+    return true;
+  }
   if (!byId('deleteModal').classList.contains('hidden')) {
     closeDeleteConfirmation();
     return true;
@@ -1087,14 +1099,17 @@ function moveEntry(id, direction) {
   return reorderEntries(id, target.id, direction > 0);
 }
 
-async function moveEntryField(id, index, direction) {
+async function reorderEntryField(id, sourceIndex, targetIndex, after) {
   if (entryFieldReorderBusy) return;
   const entry = entries.find(item => item.id === id);
-  const targetIndex = index + direction;
-  if (!entry || targetIndex < 0 || targetIndex >= entry.fields.length) return;
+  if (!entry || sourceIndex < 0 || sourceIndex >= entry.fields.length || targetIndex < 0 || targetIndex >= entry.fields.length || sourceIndex === targetIndex) return;
   const previousEntries = entries;
-  const fields = [...entry.fields];
-  [fields[index], fields[targetIndex]] = [fields[targetIndex], fields[index]];
+  const fields = entry.fields.filter((field, index) => index !== sourceIndex);
+  // Convert the drop position to an index in the array with the source row
+  // removed. This handles moves in both directions without skipping a row.
+  let insertionIndex = targetIndex + (after ? 1 : 0);
+  if (sourceIndex < insertionIndex) insertionIndex--;
+  fields.splice(insertionIndex, 0, entry.fields[sourceIndex]);
   entries = entries.map(item => item.id === id ? { ...item, fields } : item);
   entryFieldReorderBusy = true;
   try {
@@ -1110,6 +1125,13 @@ async function moveEntryField(id, index, direction) {
   } finally {
     entryFieldReorderBusy = false;
   }
+}
+
+function moveEntryField(id, index, direction) {
+  const entry = entries.find(item => item.id === id);
+  const targetIndex = index + direction;
+  if (!entry || targetIndex < 0 || targetIndex >= entry.fields.length) return;
+  return reorderEntryField(id, index, targetIndex, direction > 0);
 }
 
 function deleteEntry(id) {
@@ -1176,6 +1198,7 @@ async function confirmDeleteEntry() {
 // MODAL
 function openAdd() {
   if (!vaultUnlocked) return;
+  if (typeof cancelReorderDrag === 'function') cancelReorderDrag();
   if (detailEntryId) closeEntryDetails();
   editingId = null;
   byId('modalTitle').textContent = 'New Password';
@@ -1195,6 +1218,7 @@ function openAdd() {
 
 function openEdit(id) {
   if (!vaultUnlocked) return;
+  if (typeof cancelReorderDrag === 'function') cancelReorderDrag();
   const entry = entries.find(item => item.id === id);
   if (!entry) return;
   editingId = id;
@@ -1212,12 +1236,13 @@ function openEdit(id) {
 }
 
 function closeModal() {
+  if (typeof cancelReorderDrag === 'function') cancelReorderDrag();
   byId('modalOverlay').classList.add('hidden');
 }
 
-function moveFieldRow(button, direction) {
-  const row = button.closest('.field-row');
-  if (!row) return;
+function moveFieldRow(target, direction) {
+  const row = target && target.closest ? target.closest('.field-row') : target;
+  if (!row || !row.classList.contains('field-row')) return;
   const sibling = direction < 0 ? row.previousElementSibling : row.nextElementSibling;
   if (!sibling) return;
   if (direction < 0) row.parentElement.insertBefore(row, sibling);
@@ -1227,14 +1252,12 @@ function moveFieldRow(button, direction) {
 function addFieldRow(label = '', value = '') {
   const row = document.createElement('div');
   row.className = 'field-row';
+  row.dataset.fieldRowReorder = '';
   row.innerHTML = `
-    <input class="input field-label-input" placeholder="Label" value="${escapeHtml(label)}">
-    <input class="input field-value-input" placeholder="Value" value="${escapeHtml(value)}">
-    <div class="field-row-actions">
-      <button class="field-move" type="button" data-field-move="-1" onclick="moveFieldRow(this, -1)" title="Move field up" aria-label="Move field up">↑</button>
-      <button class="field-move" type="button" data-field-move="1" onclick="moveFieldRow(this, 1)" title="Move field down" aria-label="Move field down">↓</button>
-      <button class="remove-field" type="button" onclick="this.closest('.field-row').remove()" title="Remove" aria-label="Remove field">${icon('close')}</button>
-    </div>`;
+    <span class="field-drag-handle" data-field-row-drag-handle role="button" tabindex="0" aria-label="Hold to reorder field; use arrow keys" title="Hold to rearrange">⠿</span>
+    <input class="input field-label-input" placeholder="Label" value="${escapeHtml(label)}" aria-label="Field label">
+    <input class="input field-value-input" placeholder="Value" value="${escapeHtml(value)}" aria-label="Field value">
+    <button class="remove-field" type="button" onclick="this.closest('.field-row').remove()" title="Remove" aria-label="Remove field">${icon('close')}</button>`;
   byId('fieldsList').appendChild(row);
 }
 
@@ -1286,8 +1309,11 @@ async function saveEntry() {
 
 function generatePassword() {
   const characters = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%&*';
+  const values = new Uint32Array(16);
+  if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(values);
+  else for (let i = 0; i < values.length; i++) values[i] = Math.floor(Math.random() * 0xFFFFFFFF);
   let password = '';
-  for (let i = 0; i < 16; i++) password += characters[Math.floor(Math.random() * characters.length)];
+  for (let i = 0; i < values.length; i++) password += characters[values[i] % characters.length];
   byId('fPassword').value = password;
   updateStrength();
   showToast('Strong password generated');
@@ -1307,68 +1333,459 @@ function updateStrength() {
 // EVENTS
 byId('addBtnTop').addEventListener('click', openAdd);
 
+// Static vault content should not trigger Android's text selection/callout
+// menu on a long press. Editable fields and the add/edit form remain exempt so
+// passwords, labels, notes, and imports can still be edited normally.
+function isTextSelectionAllowed(target) {
+  const element = reorderEventElement(target);
+  if (!element) return false;
+  return !!element.closest('#modalOverlay, input:not([readonly]), textarea:not([readonly]), [contenteditable="true"]');
+}
+
+document.addEventListener('selectstart', event => {
+  if (!isTextSelectionAllowed(event.target)) event.preventDefault();
+}, true);
+document.addEventListener('contextmenu', event => {
+  if (!isTextSelectionAllowed(event.target)) event.preventDefault();
+}, true);
+document.addEventListener('touchstart', event => {
+  if (isTextSelectionAllowed(event.target) || !window.getSelection) return;
+  const selection = window.getSelection();
+  if (selection && !selection.isCollapsed) selection.removeAllRanges();
+}, { passive: true });
+
+// Long-press reordering is implemented with pointer/touch events rather than
+// the browser's native drag image. Native images can shrink on Android and
+// take over scrolling in ways that are difficult to control in a WebView.
+const REORDER_LONG_PRESS_MS = 320;
+const REORDER_MOVE_TOLERANCE = 10;
+const REORDER_EDGE_SIZE = 72;
+const REORDER_MAX_SCROLL_PX_PER_FRAME = 6;
+var reorderGesture = null;
+var reorderDrag = null;
+var suppressReorderClickUntil = 0;
+
+function reorderEventElement(target) {
+  return target && target.nodeType === 1 ? target : (target && target.parentElement);
+}
+
+function isInteractiveReorderTarget(element) {
+  return !!element.closest('button, a, input, textarea, select, [contenteditable="true"], [data-no-reorder]');
+}
+
+function getReorderCandidate(target) {
+  const element = reorderEventElement(target);
+  if (!element || !vaultUnlocked) return null;
+
+  const cardHandle = element.closest('[data-drag-handle]');
+  if (cardHandle) {
+    const card = cardHandle.closest('.card');
+    if (card && !entryReorderBusy) return { source: card, kind: 'card' };
+  }
+
+  const labelHandle = element.closest('[data-label-drag-handle]');
+  if (labelHandle) {
+    const row = labelHandle.closest('[data-label-reorder]');
+    if (row && !entryFieldReorderBusy) return { source: row, kind: 'label' };
+  }
+
+  const editorHandle = element.closest('[data-field-row-drag-handle]');
+  if (editorHandle) {
+    const row = editorHandle.closest('[data-field-row-reorder]');
+    if (row) return { source: row, kind: 'editor-field' };
+  }
+
+  // The card surface also supports a hold, but interactive controls keep their
+  // normal tap behavior. A small movement before the hold cancels the gesture
+  // so an ordinary scroll can still begin.
+  if (!isInteractiveReorderTarget(element)) {
+    const card = element.closest('#list .card');
+    if (card && !entryReorderBusy) return { source: card, kind: 'card' };
+    const detailRow = element.closest('#detailContent [data-label-reorder]');
+    if (detailRow && !entryFieldReorderBusy) return { source: detailRow, kind: 'label' };
+    const editorRow = element.closest('#fieldsList [data-field-row-reorder]');
+    if (editorRow) return { source: editorRow, kind: 'editor-field' };
+  }
+  return null;
+}
+
+function cancelReorderGesture() {
+  if (!reorderGesture) return;
+  clearTimeout(reorderGesture.timer);
+  reorderGesture = null;
+}
+
+function clearReorderTarget(drag) {
+  if (drag && drag.targetElement) {
+    drag.targetElement.classList.remove('drag-before', 'drag-after');
+  }
+  if (drag) {
+    drag.targetElement = null;
+    drag.targetAfter = false;
+  }
+}
+
+function stopReorderAutoScroll(drag) {
+  if (!drag || drag.autoScrollFrame == null) return;
+  if (window.cancelAnimationFrame) window.cancelAnimationFrame(drag.autoScrollFrame);
+  else clearTimeout(drag.autoScrollFrame);
+  drag.autoScrollFrame = null;
+}
+
+function cancelReorderDrag() {
+  cancelReorderGesture();
+  const drag = reorderDrag;
+  if (!drag) return;
+  stopReorderAutoScroll(drag);
+  clearReorderTarget(drag);
+  if (drag.preview && drag.preview.parentNode) drag.preview.remove();
+  if (drag.source) drag.source.classList.remove('reorder-source');
+  document.body.classList.remove('reorder-active');
+  reorderDrag = null;
+}
+
 function clearDragState() {
-  draggedEntryId = null;
-  byId('list').querySelectorAll('.dragging, .drag-before, .drag-after').forEach(card => {
-    card.classList.remove('dragging', 'drag-before', 'drag-after');
+  cancelReorderDrag();
+  document.querySelectorAll('.dragging, .drag-before, .drag-after').forEach(element => {
+    element.classList.remove('dragging', 'drag-before', 'drag-after');
   });
 }
 
-byId('list').addEventListener('click', event => {
-  const button = event.target.closest('[data-move-entry]');
-  if (!button) return;
-  const card = button.closest('.card');
-  if (!card) return;
-  event.preventDefault();
-  event.stopPropagation();
-  moveEntry(card.dataset.entryId, Number(button.dataset.moveEntry));
-});
+function startReorderGesture(candidate, x, y, pointerType, identifier) {
+  if (!candidate || reorderGesture || reorderDrag) return;
+  const source = candidate.source;
+  const sourceRect = source.getBoundingClientRect();
+  const previewElement = candidate.kind === 'card'
+    ? source
+    : (source.querySelector('.detail-label, .field-label-input') || source);
+  const previewRect = previewElement.getBoundingClientRect();
+  const gesture = {
+    source,
+    kind: candidate.kind,
+    entryId: source.dataset.entryId || '',
+    sourceIndex: candidate.kind === 'label' ? Number(source.dataset.fieldIndex) : -1,
+    startX: x,
+    startY: y,
+    lastX: x,
+    lastY: y,
+    pointerType,
+    pointerId: identifier,
+    sourceRect,
+    previewRect,
+    offsetX: candidate.kind === 'card' ? x - sourceRect.left : previewRect.width / 2,
+    offsetY: candidate.kind === 'card' ? y - sourceRect.top : previewRect.height / 2,
+    moved: false,
+    targetElement: null,
+    targetAfter: false,
+    preview: null,
+    autoScrollFrame: null,
+    timer: null
+  };
+  reorderGesture = gesture;
+  gesture.timer = setTimeout(() => activateReorderDrag(gesture), REORDER_LONG_PRESS_MS);
+}
 
-byId('list').addEventListener('dragstart', event => {
-  const handle = event.target.closest('[data-drag-handle]');
-  if (!handle || !vaultUnlocked || entryReorderBusy) {
-    event.preventDefault();
+function createReorderPreview(drag) {
+  let preview;
+  if (drag.kind === 'card') {
+    preview = drag.source.cloneNode(true);
+  } else {
+    const label = drag.source.querySelector('.detail-label, .field-label-input') || drag.source;
+    preview = label.cloneNode(true);
+    if ((preview.tagName === 'INPUT' || preview.tagName === 'TEXTAREA') && 'value' in label) preview.value = label.value;
+  }
+  if (preview.id) preview.removeAttribute('id');
+  preview.removeAttribute('tabindex');
+  preview.removeAttribute('role');
+  preview.removeAttribute('data-label-drag-handle');
+  preview.removeAttribute('data-drag-handle');
+  preview.removeAttribute('data-field-row-drag-handle');
+  preview.querySelectorAll('[id]').forEach(element => element.removeAttribute('id'));
+  preview.querySelectorAll('button, input, textarea, select, a, [tabindex]').forEach(element => element.setAttribute('tabindex', '-1'));
+  preview.setAttribute('aria-hidden', 'true');
+  preview.style.pointerEvents = 'none';
+  preview.classList.add(drag.kind === 'card' ? 'reorder-drag-preview' : 'reorder-label-preview');
+  preview.style.position = 'fixed';
+  preview.style.left = '0px';
+  preview.style.top = '0px';
+  preview.style.width = drag.previewRect.width + 'px';
+  preview.style.height = drag.previewRect.height + 'px';
+  preview.style.maxWidth = 'none';
+  preview.style.margin = '0';
+  preview.style.boxSizing = 'border-box';
+  preview.style.animation = 'none';
+  preview.style.transition = 'none';
+  document.body.appendChild(preview);
+  drag.preview = preview;
+}
+
+function positionReorderPreview(drag, x, y) {
+  if (!drag.preview) return;
+  const left = x - drag.offsetX;
+  const top = y - drag.offsetY;
+  drag.preview.style.transform = `translate3d(${left}px, ${top}px, 0)`;
+}
+
+function reorderTargetAtY(elements, y) {
+  let nearest = null;
+  let nearestDistance = Infinity;
+  for (const element of elements) {
+    const rect = element.getBoundingClientRect();
+    if (y >= rect.top && y <= rect.bottom) return element;
+    const distance = Math.abs(y - (rect.top + rect.height / 2));
+    if (distance < nearestDistance) {
+      nearest = element;
+      nearestDistance = distance;
+    }
+  }
+  return nearest;
+}
+
+function updateReorderTarget(drag, x, y) {
+  let elements;
+  if (drag.kind === 'card') elements = Array.from(byId('list').querySelectorAll('.card'));
+  else if (drag.kind === 'label') elements = Array.from(drag.source.parentElement.querySelectorAll('[data-label-reorder]'));
+  else elements = Array.from(drag.source.parentElement.querySelectorAll('[data-field-row-reorder]'));
+  const target = reorderTargetAtY(elements, y);
+  clearReorderTarget(drag);
+  if (!target || target === drag.source) return;
+  const rect = target.getBoundingClientRect();
+  drag.targetElement = target;
+  drag.targetAfter = y >= rect.top + rect.height / 2;
+  target.classList.add(drag.targetAfter ? 'drag-after' : 'drag-before');
+}
+
+function updateReorderDragPosition(drag, x, y) {
+  drag.lastX = x;
+  drag.lastY = y;
+  if (Math.abs(x - drag.startX) > 4 || Math.abs(y - drag.startY) > 4) drag.moved = true;
+  positionReorderPreview(drag, x, y);
+  updateReorderTarget(drag, x, y);
+}
+
+function getReorderScrollElement(drag) {
+  const modal = drag.source.closest('.modal');
+  return modal || null;
+}
+
+function startReorderAutoScroll(drag) {
+  let previousTime = performance.now();
+  const tick = now => {
+    if (reorderDrag !== drag) return;
+    const elapsed = Math.min(50, Math.max(1, now - previousTime));
+    previousTime = now;
+    const scrollElement = getReorderScrollElement(drag);
+    const bounds = scrollElement
+      ? scrollElement.getBoundingClientRect()
+      : { top: 0, bottom: window.innerHeight };
+    const y = drag.lastY;
+    let direction = 0;
+    let distance = REORDER_EDGE_SIZE;
+    if (y < bounds.top + REORDER_EDGE_SIZE) {
+      direction = -1;
+      distance = Math.max(0, y - bounds.top);
+    } else if (y > bounds.bottom - REORDER_EDGE_SIZE) {
+      direction = 1;
+      distance = Math.max(0, bounds.bottom - y);
+    }
+    if (direction) {
+      const intensity = Math.max(0, Math.min(1, (REORDER_EDGE_SIZE - distance) / REORDER_EDGE_SIZE));
+      const pixels = direction * Math.min(
+        REORDER_MAX_SCROLL_PX_PER_FRAME,
+        (1.5 + intensity * 4.5) * (elapsed / 16.667)
+      );
+      if (scrollElement) scrollElement.scrollTop += pixels;
+      else if (window.scrollBy) window.scrollBy(0, pixels);
+      // Scrolling can move cards underneath a stationary finger, so refresh
+      // the insertion target as well as the preview position.
+      updateReorderTarget(drag, drag.lastX, drag.lastY);
+    }
+    drag.autoScrollFrame = window.requestAnimationFrame
+      ? window.requestAnimationFrame(tick)
+      : setTimeout(() => tick(Date.now()), 16);
+  };
+  drag.autoScrollFrame = window.requestAnimationFrame
+    ? window.requestAnimationFrame(tick)
+    : setTimeout(() => tick(Date.now()), 16);
+}
+
+function activateReorderDrag(gesture) {
+  if (reorderGesture !== gesture) return;
+  reorderGesture = null;
+  const drag = gesture;
+  drag.timer = null;
+  reorderDrag = drag;
+  createReorderPreview(drag);
+  drag.source.classList.add('reorder-source');
+  document.body.classList.add('reorder-active');
+  updateReorderDragPosition(drag, drag.lastX, drag.lastY);
+  startReorderAutoScroll(drag);
+  if (drag.pointerType !== 'touch' && drag.pointerId != null && drag.source.setPointerCapture) {
+    try { drag.source.setPointerCapture(drag.pointerId); } catch (error) {}
+  }
+}
+
+function finishReorderDrag(cancelled = false) {
+  const drag = reorderDrag;
+  if (!drag) return;
+  const shouldReorder = !cancelled && drag.moved && drag.targetElement;
+  const kind = drag.kind;
+  const source = drag.source;
+  const target = drag.targetElement;
+  const after = drag.targetAfter;
+  const entryId = drag.entryId;
+  const sourceIndex = drag.sourceIndex;
+  const targetIndex = target ? Number(target.dataset.fieldIndex) : -1;
+  const moved = drag.moved;
+  cancelReorderDrag();
+  if (moved || kind === 'label') suppressReorderClickUntil = Date.now() + 400;
+  if (!shouldReorder || !target || target === source) return;
+  if (kind === 'card') {
+    reorderEntries(entryId, target.dataset.entryId, after);
+  } else if (kind === 'label') {
+    reorderEntryField(entryId, sourceIndex, targetIndex, after);
+  } else if (kind === 'editor-field') {
+    if (after) target.parentNode.insertBefore(source, target.nextSibling);
+    else target.parentNode.insertBefore(source, target);
+  }
+}
+
+function reorderPointerIdMatches(gesture, event) {
+  return gesture && gesture.pointerType !== 'touch' && gesture.pointerId === event.pointerId;
+}
+
+function handleReorderPointerDown(event) {
+  if (event.pointerType === 'touch' || event.button !== 0) return;
+  if (!reorderGesture && !reorderDrag) suppressReorderClickUntil = 0;
+  const candidate = getReorderCandidate(event.target);
+  if (candidate) startReorderGesture(candidate, event.clientX, event.clientY, event.pointerType, event.pointerId);
+}
+
+function handleReorderPointerMove(event) {
+  if (reorderGesture && reorderPointerIdMatches(reorderGesture, event)) {
+    const gesture = reorderGesture;
+    if (Math.abs(event.clientX - gesture.startX) > REORDER_MOVE_TOLERANCE || Math.abs(event.clientY - gesture.startY) > REORDER_MOVE_TOLERANCE) cancelReorderGesture();
     return;
   }
-  const card = handle.closest('.card');
-  if (!card) return;
-  draggedEntryId = card.dataset.entryId;
-  card.classList.add('dragging');
-  if (event.dataTransfer) {
-    event.dataTransfer.effectAllowed = 'move';
-    event.dataTransfer.setData('text/plain', draggedEntryId);
+  const drag = reorderDrag;
+  if (!drag || !reorderPointerIdMatches(drag, event)) return;
+  event.preventDefault();
+  updateReorderDragPosition(drag, event.clientX, event.clientY);
+}
+
+function handleReorderPointerUp(event) {
+  if (reorderGesture && reorderPointerIdMatches(reorderGesture, event)) {
+    cancelReorderGesture();
+    return;
   }
-});
+  const drag = reorderDrag;
+  if (!drag || !reorderPointerIdMatches(drag, event)) return;
+  event.preventDefault();
+  finishReorderDrag();
+}
 
-byId('list').addEventListener('dragover', event => {
-  const card = event.target.closest('.card');
-  if (!card || !draggedEntryId || card.dataset.entryId === draggedEntryId) return;
-  event.preventDefault();
-  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
-  const bounds = card.getBoundingClientRect();
-  const after = event.clientY >= bounds.top + bounds.height / 2;
-  card.classList.toggle('drag-before', !after);
-  card.classList.toggle('drag-after', after);
-});
+function handleReorderPointerCancel(event) {
+  if (reorderGesture && event.pointerId === reorderGesture.pointerId) cancelReorderGesture();
+  // An active touch drag is owned by the non-passive touch handlers. Some
+  // WebViews emit pointercancel when panning starts; waiting for touchend or
+  // touchcancel avoids stranding a drag that can still be completed.
+  if (reorderDrag && reorderDrag.pointerType !== 'touch' && event.pointerId === reorderDrag.pointerId) cancelReorderDrag();
+}
 
-byId('list').addEventListener('drop', event => {
-  const card = event.target.closest('.card');
-  if (!card || !draggedEntryId) return;
+function findReorderTouch(list, identifier) {
+  return Array.from(list).find(touch => touch.identifier === identifier);
+}
+
+function handleReorderTouchStart(event) {
+  if (event.touches.length !== 1 || reorderGesture || reorderDrag) return;
+  suppressReorderClickUntil = 0;
+  const touch = event.touches[0];
+  const candidate = getReorderCandidate(event.target);
+  if (candidate) startReorderGesture(candidate, touch.clientX, touch.clientY, 'touch', touch.identifier);
+}
+
+function handleReorderTouchMove(event) {
+  if (reorderGesture && reorderGesture.pointerType === 'touch') {
+    const gesture = reorderGesture;
+    const touch = findReorderTouch(event.touches, gesture.pointerId);
+    if (!touch) return;
+    if (Math.abs(touch.clientX - gesture.startX) > REORDER_MOVE_TOLERANCE || Math.abs(touch.clientY - gesture.startY) > REORDER_MOVE_TOLERANCE) cancelReorderGesture();
+    return;
+  }
+  const drag = reorderDrag;
+  if (!drag || drag.pointerType !== 'touch') return;
+  const touch = findReorderTouch(event.touches, drag.pointerId);
+  if (!touch) return;
+  // Once the hold has activated, prevent native panning. Before activation
+  // this listener does nothing, leaving normal scrolling untouched.
   event.preventDefault();
-  const sourceId = draggedEntryId;
-  const targetId = card.dataset.entryId;
-  const after = card.classList.contains('drag-after');
-  clearDragState();
-  if (sourceId !== targetId) reorderEntries(sourceId, targetId, after);
-});
-byId('list').addEventListener('dragend', clearDragState);
-byId('list').addEventListener('keydown', event => {
-  const handle = event.target.closest('[data-drag-handle]');
-  if (!handle || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;
+  updateReorderDragPosition(drag, touch.clientX, touch.clientY);
+}
+
+function handleReorderTouchEnd(event) {
+  if (reorderGesture && reorderGesture.pointerType === 'touch') {
+    if (findReorderTouch(event.changedTouches, reorderGesture.pointerId)) cancelReorderGesture();
+    return;
+  }
+  const drag = reorderDrag;
+  if (!drag || drag.pointerType !== 'touch' || !findReorderTouch(event.changedTouches, drag.pointerId)) return;
   event.preventDefault();
-  const card = handle.closest('.card');
-  if (card) moveEntry(card.dataset.entryId, event.key === 'ArrowUp' ? -1 : 1);
-});
+  finishReorderDrag();
+}
+
+function handleReorderTouchCancel(event) {
+  if ((reorderGesture && reorderGesture.pointerType === 'touch' && findReorderTouch(event.changedTouches, reorderGesture.pointerId)) ||
+      (reorderDrag && reorderDrag.pointerType === 'touch' && findReorderTouch(event.changedTouches, reorderDrag.pointerId))) cancelReorderDrag();
+}
+
+function handleReorderClick(event) {
+  if (Date.now() >= suppressReorderClickUntil) return;
+  event.preventDefault();
+  event.stopPropagation();
+  suppressReorderClickUntil = 0;
+}
+
+function handleReorderKeydown(event) {
+  if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+  const element = reorderEventElement(event.target);
+  if (!element) return;
+  const direction = event.key === 'ArrowUp' ? -1 : 1;
+  const cardHandle = element.closest('[data-drag-handle]');
+  if (cardHandle) {
+    const card = cardHandle.closest('.card');
+    if (card) {
+      event.preventDefault();
+      moveEntry(card.dataset.entryId, direction);
+    }
+    return;
+  }
+  const labelHandle = element.closest('[data-label-drag-handle]');
+  if (labelHandle) {
+    const row = labelHandle.closest('[data-label-reorder]');
+    if (row) {
+      event.preventDefault();
+      moveEntryField(row.dataset.entryId, Number(row.dataset.fieldIndex), direction);
+    }
+    return;
+  }
+  const editorHandle = element.closest('[data-field-row-drag-handle]');
+  if (editorHandle) {
+    event.preventDefault();
+    moveFieldRow(editorHandle, direction);
+  }
+}
+
+document.addEventListener('pointerdown', handleReorderPointerDown, true);
+document.addEventListener('pointermove', handleReorderPointerMove, { passive: false });
+document.addEventListener('pointerup', handleReorderPointerUp, { passive: false });
+document.addEventListener('pointercancel', handleReorderPointerCancel);
+document.addEventListener('touchstart', handleReorderTouchStart, { passive: true });
+document.addEventListener('touchmove', handleReorderTouchMove, { passive: false });
+document.addEventListener('touchend', handleReorderTouchEnd, { passive: false });
+document.addEventListener('touchcancel', handleReorderTouchCancel);
+document.addEventListener('click', handleReorderClick, true);
+document.addEventListener('keydown', handleReorderKeydown);
+window.addEventListener('blur', cancelReorderDrag);
 
 var searchInput = byId('searchInput');
 var clearSearchBtn = byId('clearSearchBtn');

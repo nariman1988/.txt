@@ -38,11 +38,32 @@ function closeSidebar() {
   byId('menuBtn').setAttribute('aria-expanded', 'false');
 }
 
+function syncSidebarStrengthUI() {
+  const select = byId('sidebarPasswordStrength');
+  const value = select.value || 'good';
+  document.querySelectorAll('#sidebarStrengthOptions [data-strength]').forEach(button => {
+    const selected = button.dataset.strength === value;
+    button.classList.toggle('selected', selected);
+    button.setAttribute('aria-checked', String(selected));
+    button.tabIndex = selected ? 0 : -1;
+  });
+}
+
+function setSidebarPasswordStrength(value) {
+  const select = byId('sidebarPasswordStrength');
+  if (!SIDEBAR_PASSWORD_PRESETS[value]) return;
+  select.value = value;
+  select.dispatchEvent(new window.Event('change', { bubbles: true }));
+  const selected = document.querySelector(`#sidebarStrengthOptions [data-strength="${value}"]`);
+  if (selected) selected.focus();
+}
+
 function resetSidebarGenerator() {
   sidebarGeneratedPassword = '';
   sidebarGeneratedReference = '';
   byId('sidebarPasswordReference').value = '';
   byId('sidebarPasswordStrength').value = 'good';
+  syncSidebarStrengthUI();
   byId('sidebarGeneratedPassword').value = '';
   byId('sidebarGeneratedPasswordWrap').classList.add('hidden');
   clearFeatureError('sidebarGeneratorError');
@@ -61,38 +82,54 @@ function sidebarRandomCharacters(length, characters) {
 }
 
 function generateReferencePassword(reference, presetName = 'good') {
-  const cleanReference = String(reference || '').trim().replace(/[^A-Za-z0-9]/g, '');
-  if (!cleanReference) throw new Error('Enter a reference with letters or numbers.');
+  const rawReference = String(reference || '').trim();
+  const cleanReference = rawReference.replace(/[^A-Za-z0-9]/g, '');
+  if (rawReference && !cleanReference) throw new Error('Use letters or numbers in the reference, or leave it blank.');
   const preset = SIDEBAR_PASSWORD_PRESETS[presetName] || SIDEBAR_PASSWORD_PRESETS.good;
   const suffixLength = preset.digits + preset.symbols;
   const baseLength = Math.max(1, preset.length - suffixLength);
-  let base = cleanReference;
-  while (base.length < baseLength) base += cleanReference;
-  base = base.slice(0, baseLength);
-  base = preset.capitalize
-    ? base.charAt(0).toUpperCase() + base.slice(1).toLowerCase()
-    : base.toLowerCase();
+  let base;
 
-  const replacements = { a: '@', e: '3', i: '1', o: '0', s: '$' };
-  let remaining = preset.substitutions;
-  base = base.replace(/[a-z]/gi, character => {
-    if (!remaining) return character;
-    const replacement = replacements[character.toLowerCase()];
-    if (!replacement) return character;
-    remaining--;
-    return replacement;
-  });
+  if (!cleanReference) {
+    // A blank reference is a first-class option: generate a random base instead
+    // of asking the user to invent a website name just to use the generator.
+    const uppercase = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+    const lowercase = 'abcdefghijkmnpqrstuvwxyz';
+    base = sidebarRandomCharacters(baseLength, preset.capitalize ? uppercase + lowercase : lowercase);
+    if (preset.capitalize) {
+      if (!/[A-Z]/.test(base)) base = sidebarRandomCharacters(1, uppercase) + base.slice(1);
+      if (!/[a-z]/.test(base)) base = base.slice(0, -1) + sidebarRandomCharacters(1, lowercase);
+    }
+  } else {
+    base = cleanReference;
+    while (base.length < baseLength) base += cleanReference;
+    base = base.slice(0, baseLength);
+    base = preset.capitalize
+      ? base.charAt(0).toUpperCase() + base.slice(1).toLowerCase()
+      : base.toLowerCase();
 
-  // Numeric-only references still get the character variety promised by the preset.
-  if (preset.capitalize) {
-    if (!/[A-Z]/.test(base)) base = sidebarRandomCharacters(1, 'ABCDEFGHJKLMNPQRSTUVWXYZ') + base.slice(1);
-    if (!/[a-z]/.test(base)) base = base.slice(0, -1) + sidebarRandomCharacters(1, 'abcdefghijkmnpqrstuvwxyz');
+    const replacements = { a: '@', e: '3', i: '1', o: '0', s: '$' };
+    let remaining = preset.substitutions;
+    base = base.replace(/[a-z]/gi, character => {
+      if (!remaining) return character;
+      const replacement = replacements[character.toLowerCase()];
+      if (!replacement) return character;
+      remaining--;
+      return replacement;
+    });
+
+    // Numeric-only references still get the character variety promised by the preset.
+    if (preset.capitalize) {
+      if (!/[A-Z]/.test(base)) base = sidebarRandomCharacters(1, 'ABCDEFGHJKLMNPQRSTUVWXYZ') + base.slice(1);
+      if (!/[a-z]/.test(base)) base = base.slice(0, -1) + sidebarRandomCharacters(1, 'abcdefghijkmnpqrstuvwxyz');
+    }
   }
   return base + sidebarRandomCharacters(preset.digits, '23456789') + sidebarRandomCharacters(preset.symbols, '@#$%&*');
 }
 
 function generateSidebarPassword() {
   clearFeatureError('sidebarGeneratorError');
+  syncSidebarStrengthUI();
   try {
     const reference = byId('sidebarPasswordReference').value.trim();
     const password = generateReferencePassword(reference, byId('sidebarPasswordStrength').value);
@@ -100,7 +137,7 @@ function generateSidebarPassword() {
     sidebarGeneratedPassword = password;
     byId('sidebarGeneratedPassword').value = password;
     byId('sidebarGeneratedPasswordWrap').classList.remove('hidden');
-    showToast('Reference password generated');
+    showToast(reference ? 'Reference password generated' : 'Random password generated');
   } catch (error) {
     sidebarGeneratedPassword = '';
     sidebarGeneratedReference = '';
@@ -125,7 +162,7 @@ function addSidebarPasswordToForm() {
   byId('fSite').value = reference;
   byId('fPassword').value = password;
   updateStrength();
-  setTimeout(() => byId('fAccountLabel').focus(), 60);
+  setTimeout(() => (reference ? byId('fAccountLabel') : byId('fSite')).focus(), 60);
   showToast('Generated password ready to save');
 }
 
@@ -1059,7 +1096,26 @@ byId('sidebarGeneratePasswordBtn').addEventListener('click', generateSidebarPass
 byId('sidebarCopyPasswordBtn').addEventListener('click', () => copyText(sidebarGeneratedPassword));
 byId('sidebarAddPasswordBtn').addEventListener('click', addSidebarPasswordToForm);
 byId('sidebarPasswordReference').addEventListener('input', invalidateSidebarGeneratedPassword);
-byId('sidebarPasswordStrength').addEventListener('change', invalidateSidebarGeneratedPassword);
+byId('sidebarPasswordStrength').addEventListener('change', () => {
+  invalidateSidebarGeneratedPassword();
+  syncSidebarStrengthUI();
+});
+document.querySelectorAll('#sidebarStrengthOptions [data-strength]').forEach(button => {
+  button.addEventListener('click', () => setSidebarPasswordStrength(button.dataset.strength));
+});
+byId('sidebarStrengthOptions').addEventListener('keydown', event => {
+  const buttons = Array.from(document.querySelectorAll('#sidebarStrengthOptions [data-strength]'));
+  const current = buttons.indexOf(document.activeElement);
+  if (current < 0) return;
+  let next = current;
+  if (event.key === 'ArrowRight' || event.key === 'ArrowDown') next = (current + 1) % buttons.length;
+  else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') next = (current - 1 + buttons.length) % buttons.length;
+  else if (event.key === 'Home') next = 0;
+  else if (event.key === 'End') next = buttons.length - 1;
+  else return;
+  event.preventDefault();
+  setSidebarPasswordStrength(buttons[next].dataset.strength);
+});
 document.querySelectorAll('[data-close]').forEach(button => {
   button.addEventListener('click', () => closeFeatureModal(button.dataset.close));
 });
@@ -1100,3 +1156,4 @@ document.addEventListener('keydown', event => {
 });
 
 updateSecurityButtons();
+syncSidebarStrengthUI();

@@ -21,7 +21,7 @@
 <title>.txt</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=20">
+<link rel="stylesheet" href="styles.css?v=21">
 </head>
 <body>
 
@@ -78,7 +78,7 @@
         <h1>All Passwords</h1>
         <p id="countText">0 saved</p>
       </div>
-      <div class="head-hint">Tap <svg class="icon inline-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path fill="none" d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" stroke="currentColor"/><circle fill="none" cx="12" cy="12" r="3" stroke="currentColor"/></svg> to show or hide a password</div>
+      <div class="head-hint"><span aria-hidden="true">↕</span> Hold a card or label to rearrange</div>
     </div>
 
     <div id="emptyState" class="empty-state hidden">
@@ -226,21 +226,31 @@
     </button>
     <div class="sidebar-section-label">Password generator</div>
     <div class="sidebar-generator">
-      <label class="field-label" for="sidebarPasswordReference">Password reference</label>
+      <div class="sidebar-generator-heading">
+        <span class="generator-spark" aria-hidden="true">✦</span>
+        <div><strong>Password studio</strong><span>Make it yours, or let it be random</span></div>
+      </div>
+      <label class="field-label" for="sidebarPasswordReference">Reference <span class="optional-label">optional</span></label>
       <input id="sidebarPasswordReference" class="input" type="text" placeholder="e.g. Nariman" autocomplete="off">
-      <label class="field-label" for="sidebarPasswordStrength">Strength preset</label>
-      <select id="sidebarPasswordStrength" class="input">
+      <span class="field-label sidebar-strength-label" id="sidebarStrengthLabel">Strength preset</span>
+      <select id="sidebarPasswordStrength" class="sidebar-strength-native" tabindex="-1" aria-hidden="true">
         <option value="weak">Weak</option>
         <option value="fair">Fair</option>
         <option value="good" selected>Good</option>
         <option value="strong">Strong</option>
       </select>
-      <button class="sidebar-item sidebar-generate-btn" id="sidebarGeneratePasswordBtn" type="button">Generate password</button>
-      <p class="sidebar-generator-hint">The reference fills Website / App in the add form. You can edit it and add other labels.</p>
+      <div class="strength-preset-options" id="sidebarStrengthOptions" role="radiogroup" aria-labelledby="sidebarStrengthLabel">
+        <button class="strength-preset-option" type="button" role="radio" aria-checked="false" tabindex="-1" data-strength="weak"><span class="strength-option-dot" aria-hidden="true"></span><span class="strength-option-name">Weak</span><small>8 characters</small></button>
+        <button class="strength-preset-option" type="button" role="radio" aria-checked="false" tabindex="-1" data-strength="fair"><span class="strength-option-dot" aria-hidden="true"></span><span class="strength-option-name">Fair</span><small>10 characters</small></button>
+        <button class="strength-preset-option selected" type="button" role="radio" aria-checked="true" tabindex="0" data-strength="good"><span class="strength-option-dot" aria-hidden="true"></span><span class="strength-option-name">Good</span><small>12 characters</small></button>
+        <button class="strength-preset-option" type="button" role="radio" aria-checked="false" tabindex="-1" data-strength="strong"><span class="strength-option-dot" aria-hidden="true"></span><span class="strength-option-name">Strong</span><small>16 characters</small></button>
+      </div>
+      <button class="sidebar-item sidebar-generate-btn" id="sidebarGeneratePasswordBtn" type="button"><span aria-hidden="true">✦</span> Generate password</button>
+      <p class="sidebar-generator-hint">Add a reference to fill Website / App, or leave it blank for a random password.</p>
       <p class="auth-error hidden" id="sidebarGeneratorError" role="alert"></p>
       <div id="sidebarGeneratedPasswordWrap" class="hidden" aria-live="polite">
         <label class="field-label" for="sidebarGeneratedPassword">Generated password</label>
-        <input id="sidebarGeneratedPassword" class="input sidebar-generated-password" type="text" readonly aria-label="Generated password">
+        <textarea id="sidebarGeneratedPassword" class="input sidebar-generated-password" rows="2" readonly spellcheck="false" aria-label="Generated password"></textarea>
         <div class="sidebar-generator-actions">
           <button class="btn ghost" id="sidebarCopyPasswordBtn" type="button">Copy</button>
           <button class="btn primary" id="sidebarAddPasswordBtn" type="button">Add password</button>
@@ -392,7 +402,7 @@
 <!-- TOAST -->
 <div id="toast" class="toast hidden" role="status">Copied!</div>
 
-<script src="app.js?v=20"></script>
-<script src="features.js?v=11"></script>
+<script src="app.js?v=21"></script>
+<script src="features.js?v=12"></script>
 </body>
 </html>
