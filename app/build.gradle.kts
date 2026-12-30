@@ -3,8 +3,20 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val signingProps = java.util.Properties()
+val signingPropsFile = rootProject.file("signing/signing.properties")
+val hasReleaseSigning = signingPropsFile.exists()
+if (hasReleaseSigning) {
+    signingPropsFile.inputStream().use { signingProps.load(it) }
+}
+val releaseKeystoreFile = rootProject.file(signingProps.getProperty("storeFile", "signing/release.keystore"))
+val releaseStorePassword = signingProps.getProperty("storePassword")
+val releaseKeyAlias = signingProps.getProperty("keyAlias")
+val releaseKeyPassword = signingProps.getProperty("keyPassword")
+
 android {
-    // Recovered from the shipped APK: com.immortalmgs.txtvault, v1.2.2 (27)
+    // .txt v1.2.3 (28) - signed with the stable release key in signing/ (same key every build,
+    // so updates install over the old app without signature conflicts)
     namespace = "com.immortalmgs.txtvault"
     compileSdk = 35
 
@@ -12,12 +24,24 @@ android {
         applicationId = "com.immortalmgs.txtvault"
         minSdk = 23
         targetSdk = 35
-        versionCode = 27
-        versionName = "1.2.2"
+        versionCode = 28
+        versionName = "1.2.3"
+    }
+
+    signingConfigs {
+        create("release") {
+            if (hasReleaseSigning) {
+                storeFile = releaseKeystoreFile
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
     }
 
     buildTypes {
         release {
+            if (hasReleaseSigning) signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

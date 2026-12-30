@@ -49,10 +49,10 @@ jobs:
       - name: Generate Gradle wrapper
         run: gradle wrapper --gradle-version 8.9 --distribution-type bin
 
-      - name: Build debug APK
+      - name: Build release APK
         run: |
           set +e
-          ./gradlew assembleDebug --stacktrace 2>&1 | tee build.log
+          ./gradlew assembleRelease --stacktrace 2>&1 | tee build.log
           status=${PIPESTATUS[0]}
           if [ "$status" -ne 0 ]; then
             grep -E "^e: |error:|FAILED|What went wrong" -A 6 build.log | head -n 120 > errors.txt || true
@@ -65,15 +65,15 @@ jobs:
 
       - name: Prepare APK artifact
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk BlueVault-debug.apk
+          cp app/build/outputs/apk/release/app-release.apk BlueVault-release.apk
           sed -i '/\.apk/d; /\.aab/d' .gitignore || true
-          ls -lh BlueVault-debug.apk
+          ls -lh BlueVault-release.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: bluevault-apk
-          path: BlueVault-debug.apk
+          path: BlueVault-release.apk
           if-no-files-found: error
 
   publish:
@@ -97,24 +97,26 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add -f BlueVault-debug.apk
+          git add -f BlueVault-release.apk
           if git diff --cached --quiet; then
             echo "APK unchanged, nothing to commit"
             exit 0
           fi
-          git commit -m "CI: built BlueVault-debug.apk [skip ci]"
+          git commit -m "CI: built BlueVault-release.apk [skip ci]"
           git push origin "HEAD:${{ github.ref_name }}"
 
-      - name: Publish GitHub Release (v1.2.2)
+      - name: Publish GitHub Release (v1.2.3)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="v1.2.2"
+          TAG="v1.2.3"
           NOTES="Android release of .txt — the white & blue encrypted password vault.
 
-          **Install:** download BlueVault-debug.apk, copy it to your phone and open it (allow installs from this source). Debug-signed build for testing/sideloading.
+          **Install:** download BlueVault-release.apk, copy it to your phone and open it (allow installs from this source). This build is signed with the stable release key, so future updates install over the old app normally.
 
-          **Highlights:** PBKDF2-SHA256 (250k iterations) + AES-256-GCM encrypted vault, everything on-device; password management with rearranging, sidebar generator and import/export; auto-lock on page hide / idle timeout."
+          **Upgrading from an older build:** older builds were each signed with a different debug key, so Android may show 'App not installed as package conflicts with an existing package'. If that happens: export a backup from the old app first, uninstall the old .txt, install this build, then import your backup. This one-time step comes from the signing change; after it, updates work normally.
+
+          **Highlights:** PBKDF2-SHA256 (250k iterations) + AES-256-GCM encrypted vault, everything on-device; password management with hold-to-drag rearranging, sidebar generator and import/export; auto-lock on page hide / idle timeout."
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             if gh api "repos/${{ github.repository }}/git/ref/tags/$TAG" >/dev/null 2>&1; then
               gh release create "$TAG" --title ".txt $TAG" --notes "$NOTES"
@@ -122,5 +124,5 @@ jobs:
               gh release create "$TAG" --target "${{ github.ref_name }}" --title ".txt $TAG" --notes "$NOTES"
             fi
           fi
-          gh release upload "$TAG" BlueVault-debug.apk --clobber
+          gh release upload "$TAG" BlueVault-release.apk --clobber
           gh release view "$TAG" --json url,assets --jq '{url: .url, assets: [.assets[] | {name: .name, size: .size}]}'
