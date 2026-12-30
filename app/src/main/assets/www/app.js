@@ -24,6 +24,10 @@ var deleteBusy = false;
 var selectedEntryIds = new Set();
 var pendingDeleteIds = null;
 var visiblePasswords = new Set();
+// The staggered card fade-in entrance plays only on the first render
+// after unlocking. Later re-renders (search, edits, reordering, ...)
+// must NOT replay it, or every tap would blank the list for a second.
+var cardsEntrancePlayed = false;
 var vaultUnlocked = false;
 var vaultMode = 'encrypted';
 var authMode = 'setup';
@@ -667,6 +671,7 @@ function lockVault() {
   // Clear plaintext from the page and memory when locking.
   entries = [];
   visiblePasswords.clear();
+  cardsEntrancePlayed = false;
   selectedEntryIds.clear();
   syncSelectionUI();
   editingId = null;
@@ -893,6 +898,7 @@ function getVisibleEntries() {
 
 function render() {
   if (!vaultUnlocked) return;
+  const playEntrance = !cardsEntrancePlayed;
   const query = byId('searchInput').value.trim().toLowerCase();
   const list = byId('list');
   const empty = byId('emptyState');
@@ -947,7 +953,7 @@ function render() {
     }).join('');
 
     return `
-    <article class="card${selectedEntryIds.has(entry.id) ? ' selected' : ''}" data-entry-id="${escapeHtml(entry.id)}" style="animation-delay:${index * 60}ms">
+    <article class="card${selectedEntryIds.has(entry.id) ? ' selected' : ''}${playEntrance ? ' card-enter' : ''}" data-entry-id="${escapeHtml(entry.id)}"${playEntrance ? ` style="animation-delay:${Math.min(index, 12) * 60}ms"` : ''}>
       <button type="button" class="select-badge${selectedEntryIds.has(entry.id) ? ' checked' : ''}" onclick="event.stopPropagation();toggleEntrySelection('${escapeJs(entry.id)}')" aria-label="Select this card" title="Select card"><svg class="select-check-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 12.5 9.8 17.8 19.5 6.2"/></svg></button>
       <div class="card-head">
         <span class="drag-handle" data-drag-handle role="button" tabindex="0" aria-label="Hold and drag to reorder ${escapeHtml(entry.site)}, or use arrow keys" title="Hold to rearrange">↕</span>
@@ -990,6 +996,7 @@ function render() {
       </div>
     </article>`;
   }).join('');
+  if (playEntrance) cardsEntrancePlayed = true;
 }
 
 function openEntryDetails(id) {
@@ -1068,7 +1075,7 @@ function handleAndroidBack() {
     return true;
   }
   if (selectedEntryIds.size) {
-    clearSelection();
+    clearSelection(true);
     return true;
   }
   if (detailEntryId) {
@@ -1115,19 +1122,67 @@ function icon(name) {
 }
 
 // ACTIONS
+function maskedPassword(password) {
+  return '•'.repeat(Math.min(String(password || '').length, 14));
+}
+
+function updatePasswordPanel(panel, password, isVisible) {
+  if (!panel) return false;
+  const valueEl = panel.querySelector('.ps-value');
+  const eyeBtn = panel.querySelector('.ps-btn.eye');
+  if (!valueEl || !eyeBtn) return false;
+  valueEl.textContent = isVisible ? password : maskedPassword(password);
+  eyeBtn.innerHTML = isVisible ? icon('eyeOff') + ' Hide' : icon('eye') + ' Show';
+  return true;
+}
+
+// Show/hide flips only the affected password panel(s) in place. A full
+// render() here used to rebuild every card, replaying the entrance
+// animation and blanking the screen for a second on every tap.
+function refreshPasswordVisibilityUI(entryId, accountIndex) {
+  const entry = entries.find(item => item.id === entryId);
+  if (!entry) return false;
+  const account = entryAccounts(entry)[accountIndex];
+  if (!account) return false;
+  const isVisible = accountIndex === 0
+    ? visiblePasswords.has(entryId)
+    : visiblePasswords.has(`${entryId}#${accountIndex}`);
+  let updated = false;
+  const card = cardElementById(entryId);
+  if (card) {
+    let panel = null;
+    if (accountIndex === 0) {
+      panel = card.querySelector('.password-stack > .password-side');
+    } else {
+      const extra = card.querySelectorAll('.ps-account')[accountIndex - 1];
+      if (extra) panel = extra.querySelector('.password-side');
+    }
+    if (panel) updated = updatePasswordPanel(panel, account.password, isVisible) || updated;
+  }
+  if (detailEntryId === entryId) {
+    const panel = document.querySelectorAll('#detailContent .detail-password-panel')[accountIndex];
+    if (panel) updated = updatePasswordPanel(panel, account.password, isVisible) || updated;
+  }
+  return updated;
+}
+
 function togglePw(id) {
   if (visiblePasswords.has(id)) visiblePasswords.delete(id);
   else visiblePasswords.add(id);
-  render();
-  if (detailEntryId === id) renderEntryDetails();
+  if (!refreshPasswordVisibilityUI(id, 0)) {
+    render();
+    if (detailEntryId === id) renderEntryDetails();
+  }
 }
 
 function toggleAccountPw(entryId, index) {
   const key = `${entryId}#${index}`;
   if (visiblePasswords.has(key)) visiblePasswords.delete(key);
   else visiblePasswords.add(key);
-  render();
-  if (detailEntryId === entryId) renderEntryDetails();
+  if (!refreshPasswordVisibilityUI(entryId, index)) {
+    render();
+    if (detailEntryId === entryId) renderEntryDetails();
+  }
 }
 
 function copyText(text) {
@@ -1374,10 +1429,15 @@ async function moveAccountField(id, accountIndex, index, direction) {
 // selection; the bottom bar (shown while anything is selected) deletes
 // the picks together or combines them into one card as first, second,
 // ... accounts (notes merged into one).
-function clearSelection() {
+function clearSelection(skipRender) {
   selectedEntryIds.clear();
   syncSelectionUI();
-  render();
+  if (skipRender) {
+    document.querySelectorAll('#list .card.selected').forEach(card => card.classList.remove('selected'));
+    document.querySelectorAll('#list .select-badge.checked').forEach(badge => badge.classList.remove('checked'));
+  } else {
+    render();
+  }
 }
 
 function syncSelectionUI() {
@@ -1397,7 +1457,15 @@ function toggleEntrySelection(id) {
   if (!id) return;
   if (selectedEntryIds.has(id)) selectedEntryIds.delete(id);
   else selectedEntryIds.add(id);
-  render();
+  const card = cardElementById(id);
+  if (card) {
+    const isSelected = selectedEntryIds.has(id);
+    card.classList.toggle('selected', isSelected);
+    const badge = card.querySelector('.select-badge');
+    if (badge) badge.classList.toggle('checked', isSelected);
+  } else {
+    render();
+  }
   syncSelectionUI();
 }
 

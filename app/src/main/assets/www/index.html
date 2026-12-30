@@ -21,7 +21,7 @@
 <title>.txt</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=41">
+<link rel="stylesheet" href="styles.css?v=42">
 </head>
 <body>
 
@@ -401,11 +401,11 @@
   <span id="selectionCount" class="selection-count">0 selected</span>
   <button class="btn primary" id="combineSelectedBtn" type="button" onclick="combineSelectedEntries()" disabled>Combine into one card</button>
   <button class="btn danger" id="deleteSelectedBtn" type="button" onclick="openBulkDeleteConfirmation()" disabled>Delete</button>
-  <button class="btn ghost" type="button" onclick="clearSelection()">Cancel</button>
+  <button class="btn ghost" type="button" onclick="clearSelection(true)">Cancel</button>
 </div>
 <div id="toast" class="toast hidden" role="status">Copied!</div>
 
-<script src="app.js?v=37"></script>
+<script src="app.js?v=38"></script>
 <script src="features.js?v=16"></script>
 </body>
 </html>
