@@ -1049,8 +1049,8 @@ function renderEntryDetails() {
       <section class="detail-panel"><h3>Account label</h3><p class="detail-panel-value ${entry.accountLabel ? '' : 'empty'}">${escapeHtml(entry.accountLabel || 'No account label saved')}</p></section>
       <section class="detail-panel"><h3>Website / URL</h3><p class="detail-panel-value ${entry.url ? '' : 'empty'}">${escapeHtml(entry.url || 'No URL saved')}</p></section>
     </div>
-    ${passwordPanelsHtml}
     <section class="detail-panel"><h3>Labels &amp; other details</h3><div class="details-list detail-full-fields">${entryFieldsHtml(entry, true, true)}</div></section>
+    ${passwordPanelsHtml}
     <section class="detail-panel detail-notes-panel"><h3>Notes</h3><p class="detail-notes ${entry.notes ? '' : 'empty'}">${entry.notes ? escapeHtml(entry.notes).replace(/\n/g, '<br>') : 'No notes saved'}</p></section>
     <div class="detail-meta">Updated ${date}</div>`;
 }
