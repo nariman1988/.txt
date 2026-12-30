@@ -4,12 +4,8 @@ plugins {
 }
 
 val signingProps = java.util.Properties()
-val signingPropsFile = rootProject.file("signing/signing.properties")
-val hasReleaseSigning = signingPropsFile.exists()
-if (hasReleaseSigning) {
-    signingPropsFile.inputStream().use { signingProps.load(it) }
-}
-val releaseKeystoreFile = rootProject.file(signingProps.getProperty("storeFile", "signing/release.keystore"))
+signingProps.load(java.io.FileInputStream(rootProject.file("signing/signing.properties")))
+val releaseStoreFile = rootProject.file(signingProps.getProperty("storeFile"))
 val releaseStorePassword = signingProps.getProperty("storePassword")
 val releaseKeyAlias = signingProps.getProperty("keyAlias")
 val releaseKeyPassword = signingProps.getProperty("keyPassword")
@@ -30,18 +26,16 @@ android {
 
     signingConfigs {
         create("release") {
-            if (hasReleaseSigning) {
-                storeFile = releaseKeystoreFile
-                storePassword = releaseStorePassword
-                keyAlias = releaseKeyAlias
-                keyPassword = releaseKeyPassword
-            }
+            storeFile = releaseStoreFile
+            storePassword = releaseStorePassword
+            keyAlias = releaseKeyAlias
+            keyPassword = releaseKeyPassword
         }
     }
 
     buildTypes {
         release {
-            if (hasReleaseSigning) signingConfig = signingConfigs.getByName("release")
+            signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

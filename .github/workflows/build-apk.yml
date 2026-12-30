@@ -47,7 +47,18 @@ jobs:
           gradle-version: '8.9'
 
       - name: Generate Gradle wrapper
-        run: gradle wrapper --gradle-version 8.9 --distribution-type bin
+        run: |
+          set +e
+          gradle wrapper --gradle-version 8.9 --distribution-type bin 2>&1 | tee wrapper.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            grep -E "^e: |error:|FAILED|What went wrong|Unresolved reference|Exception" -A 6 wrapper.log | head -n 160 > wrapper-errors.txt || true
+            while IFS= read -r line; do
+              [ -n "$line" ] && echo "::error title=Gradle wrapper::$line"
+            done < wrapper-errors.txt
+            { echo '## Gradle wrapper errors'; cat wrapper-errors.txt; } >> "$GITHUB_STEP_SUMMARY" || true
+            exit "$status"
+          fi
 
       - name: Build release APK
         run: |
