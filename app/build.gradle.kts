@@ -14,7 +14,7 @@ val releaseKeyAlias = signingProps.getProperty("keyAlias")
 val releaseKeyPassword = signingProps.getProperty("keyPassword")
 
 android {
-    // .txt v1.3.3 (39) - since 1.2.4 the app identity is com.immortalmgs.txtvault2.
+    // .txt v1.4.0 (40) - since 1.2.4 the app identity is com.immortalmgs.txtvault2.
     // All pre-1.2.4 builds were signed with unique ephemeral debug keys (long lost), so no
     // new build can ever install over them; the new identity installs beside them with no
     // conflict and no deletion. Signed with the stable release key in signing/ (same key
@@ -26,8 +26,8 @@ android {
         applicationId = "com.immortalmgs.txtvault2"
         minSdk = 23
         targetSdk = 35
-        versionCode = 39
-        versionName = "1.3.3"
+        versionCode = 40
+        versionName = "1.4.0"
     }
 
     signingConfigs {

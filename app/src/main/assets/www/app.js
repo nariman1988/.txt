@@ -21,6 +21,9 @@ var editingId = null;
 var detailEntryId = null;
 var deleteEntryId = null;
 var deleteBusy = false;
+var selectMode = false;
+var selectedEntryIds = new Set();
+var pendingDeleteIds = null;
 var visiblePasswords = new Set();
 var vaultUnlocked = false;
 var vaultMode = 'encrypted';
@@ -665,6 +668,9 @@ function lockVault() {
   // Clear plaintext from the page and memory when locking.
   entries = [];
   visiblePasswords.clear();
+  selectMode = false;
+  selectedEntryIds.clear();
+  syncSelectionUI();
   editingId = null;
   vaultKey = null;
   vaultSalt = null;
@@ -943,7 +949,8 @@ function render() {
     }).join('');
 
     return `
-    <article class="card" data-entry-id="${escapeHtml(entry.id)}" style="animation-delay:${index * 60}ms">
+    <article class="card${selectMode && selectedEntryIds.has(entry.id) ? ' selected' : ''}" data-entry-id="${escapeHtml(entry.id)}" style="animation-delay:${index * 60}ms">
+      ${selectMode ? `<span class="select-badge${selectedEntryIds.has(entry.id) ? ' checked' : ''}">${selectedEntryIds.has(entry.id) ? '\u2713' : ''}</span>` : ''}
       <div class="card-head">
         <span class="drag-handle" data-drag-handle role="button" tabindex="0" aria-label="Hold and drag to reorder ${escapeHtml(entry.site)}, or use arrow keys" title="Hold to rearrange">↕</span>
         <button class="avatar avatar-trigger" type="button" onclick="openEntryDetails('${escapeJs(entry.id)}')" aria-label="Open details for ${escapeHtml(entry.site)}" title="Open full details">${escapeHtml(initial)}</button>
@@ -1061,6 +1068,10 @@ function handleAndroidBack() {
   }
   if (typeof closeSidebar === 'function' && !byId('sidebar').classList.contains('hidden')) {
     closeSidebar();
+    return true;
+  }
+  if (selectMode) {
+    exitSelectMode();
     return true;
   }
   if (detailEntryId) {
@@ -1227,10 +1238,122 @@ async function moveEntryField(id, index, direction) {
   }
 }
 
+// MULTI-SELECT: pick several cards, then delete them together or combine
+// them into one card as first, second, ... accounts (notes merged into one).
+function toggleSelectMode() {
+  if (selectMode) exitSelectMode();
+  else enterSelectMode();
+}
+
+function enterSelectMode() {
+  if (!vaultUnlocked) return;
+  if (detailEntryId) closeEntryDetails();
+  selectMode = true;
+  selectedEntryIds.clear();
+  syncSelectionUI();
+  render();
+}
+
+function exitSelectMode() {
+  selectMode = false;
+  selectedEntryIds.clear();
+  syncSelectionUI();
+  render();
+}
+
+function syncSelectionUI() {
+  const bar = byId('selectionBar');
+  if (bar) bar.classList.toggle('hidden', !selectMode);
+  document.body.classList.toggle('selecting', selectMode);
+  const selectBtn = byId('selectBtnTop');
+  if (selectBtn) {
+    selectBtn.textContent = selectMode ? 'Cancel' : 'Select';
+    selectBtn.classList.toggle('active', selectMode);
+  }
+  const count = byId('selectionCount');
+  if (count) count.textContent = `${selectedEntryIds.size} selected`;
+  const combineBtn = byId('combineSelectedBtn');
+  if (combineBtn) combineBtn.disabled = selectedEntryIds.size < 2;
+  const deleteBtn = byId('deleteSelectedBtn');
+  if (deleteBtn) deleteBtn.disabled = selectedEntryIds.size < 1;
+}
+
+function toggleEntrySelection(id) {
+  if (!selectMode || !id) return;
+  if (selectedEntryIds.has(id)) selectedEntryIds.delete(id);
+  else selectedEntryIds.add(id);
+  render();
+  syncSelectionUI();
+}
+
+function openBulkDeleteConfirmation() {
+  if (!selectMode || !selectedEntryIds.size || !vaultUnlocked) return;
+  pendingDeleteIds = [...selectedEntryIds];
+  deleteEntryId = null;
+  byId('deleteEntryName').textContent = `${pendingDeleteIds.length} password cards`;
+  byId('deleteModal').classList.remove('hidden');
+  setTimeout(() => {
+    if (!byId('deleteModal').classList.contains('hidden')) byId('deleteCancelBtn').focus();
+  }, 50);
+}
+
+async function combineSelectedEntries() {
+  if (!selectMode || !vaultUnlocked) return;
+  const chosen = entries.filter(entry => selectedEntryIds.has(entry.id));
+  if (chosen.length < 2) {
+    showToast('Select at least 2 cards to combine');
+    return;
+  }
+  const mergedAccounts = chosen
+    .flatMap(entry => entryAccounts(entry))
+    .filter(account => account.password)
+    .map(account => ({
+      label: account.label || '',
+      password: account.password,
+      fields: (account.fields || [])
+        .filter(field => field && field.value)
+        .map(field => ({ label: field.label || 'Field', value: field.value }))
+    }));
+  if (mergedAccounts.length > 50) {
+    showToast('Too many accounts to combine (max 50 in one card)');
+    return;
+  }
+  if (!mergedAccounts.length) return;
+  const noted = chosen.filter(entry => (entry.notes || '').trim());
+  const mergedNotes = noted
+    .map(entry => noted.length > 1 ? `${entry.site}:\n${entry.notes.trim()}` : entry.notes.trim())
+    .join('\n\n');
+  const first = chosen[0];
+  const merged = {
+    ...first,
+    password: mergedAccounts[0].password,
+    accountLabel: mergedAccounts[0].label,
+    fields: mergedAccounts[0].fields,
+    accounts: mergedAccounts,
+    notes: mergedNotes,
+    updated: Date.now()
+  };
+  const chosenIds = new Set(chosen.map(entry => entry.id));
+  const previousEntries = entries;
+  entries = entries
+    .map(entry => entry.id === first.id ? merged : entry)
+    .filter(entry => entry.id === first.id || !chosenIds.has(entry.id));
+  try {
+    await save();
+  } catch (error) {
+    entries = previousEntries;
+    showToast('Could not combine. Please try again.');
+    return;
+  }
+  exitSelectMode();
+  showToast(`Combined ${chosen.length} cards into one`);
+}
+
 function deleteEntry(id) {
   const entry = entries.find(item => item.id === id);
   if (!entry || !vaultUnlocked) return;
   deleteEntryId = id;
+  pendingDeleteIds = null;
   byId('deleteEntryName').textContent = entry.site;
   byId('deleteModal').classList.remove('hidden');
   setTimeout(() => {
@@ -1241,11 +1364,13 @@ function deleteEntry(id) {
 function closeDeleteConfirmation() {
   if (deleteBusy) return;
   deleteEntryId = null;
+  pendingDeleteIds = null;
   byId('deleteModal').classList.add('hidden');
 }
 
 function resetDeleteConfirmation() {
   deleteEntryId = null;
+  pendingDeleteIds = null;
   deleteBusy = false;
   byId('deleteModal').classList.add('hidden');
   byId('deleteConfirmBtn').disabled = false;
@@ -1253,10 +1378,11 @@ function resetDeleteConfirmation() {
 }
 
 async function confirmDeleteEntry() {
-  if (!deleteEntryId || deleteBusy) return;
+  if (deleteBusy) return;
+  const bulkIds = pendingDeleteIds;
   const id = deleteEntryId;
-  const entry = entries.find(item => item.id === id);
-  if (!entry) {
+  if (!bulkIds && !id) return;
+  if (!bulkIds && !entries.some(item => item.id === id)) {
     closeDeleteConfirmation();
     return;
   }
@@ -1268,15 +1394,23 @@ async function confirmDeleteEntry() {
   deleteBusy = true;
   confirmButton.disabled = true;
   cancelButton.disabled = true;
-  entries = entries.filter(item => item.id !== id);
-  visiblePasswords.delete(id);
+  if (bulkIds) {
+    entries = entries.filter(item => !bulkIds.includes(item.id));
+    bulkIds.forEach(bulkId => visiblePasswords.delete(bulkId));
+  } else {
+    entries = entries.filter(item => item.id !== id);
+    visiblePasswords.delete(id);
+  }
   try {
     await save();
-    render();
-    if (detailEntryId) renderEntryDetails();
+    if (bulkIds) exitSelectMode();
+    else {
+      render();
+      if (detailEntryId) renderEntryDetails();
+    }
     deleteBusy = false;
     closeDeleteConfirmation();
-    showToast('Deleted');
+    showToast(bulkIds ? `Deleted ${bulkIds.length} cards` : 'Deleted');
   } catch (error) {
     entries = previousEntries;
     visiblePasswords = previousVisiblePasswords;
@@ -1780,7 +1914,7 @@ function beginHoldDragWatch(kind, source, entryId, fromIndex, event) {
 // Buttons/links/inputs keep their normal behaviour; a quick move scrolls the
 // page as usual, only a steady hold turns into a drag.
 byId('list').addEventListener('pointerdown', event => {
-  if (!vaultUnlocked || entryReorderBusy) return;
+  if (!vaultUnlocked || entryReorderBusy || selectMode) return;
   const card = event.target.closest('.card');
   if (!card) return;
   if (event.target.closest('button, a, input, textarea, select')) return;
@@ -1790,6 +1924,16 @@ byId('list').addEventListener('pointerdown', event => {
   event.preventDefault();
   beginHoldDragWatch('card', card, card.dataset.entryId, fromIndex, event);
 });
+
+// While selecting, tapping anywhere on a card toggles its selection.
+byId('list').addEventListener('click', event => {
+  if (!selectMode) return;
+  const card = event.target.closest('.card');
+  if (!card) return;
+  event.preventDefault();
+  event.stopPropagation();
+  toggleEntrySelection(card.dataset.entryId);
+}, true);
 
 // Label drag: press and hold a detail label row (full details tab).
 byId('detailContent').addEventListener('pointerdown', event => {
