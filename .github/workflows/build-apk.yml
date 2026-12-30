@@ -55,6 +55,24 @@ jobs:
       - name: Run native unit tests
         run: gradle --no-daemon testDebugUnitTest -PdebugVersionCode=${{ github.run_number }}
 
+      - name: Emit layout test failure
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import glob
+          import xml.etree.ElementTree as ET
+          chunks = []
+          for path in glob.glob('app/build/test-results/testDebugUnitTest/*.xml'):
+              root = ET.parse(path).getroot()
+              for case in root.iter('testcase'):
+                  for node in case:
+                      if node.tag in ('failure', 'error') and node.text:
+                          lines = [line for line in node.text.splitlines() if 'bounds=' in line]
+                          chunks.append(case.attrib.get('name', 'test') + ': ' + ' | '.join(lines))
+          message = ' || '.join(chunks).replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+          print(f'::error file=layout,line=1::{message}')
+          PY
+
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug -PdebugVersionCode=${{ github.run_number }}
 
