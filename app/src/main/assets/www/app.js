@@ -21,7 +21,6 @@ var editingId = null;
 var detailEntryId = null;
 var deleteEntryId = null;
 var deleteBusy = false;
-var selectMode = false;
 var selectedEntryIds = new Set();
 var pendingDeleteIds = null;
 var visiblePasswords = new Set();
@@ -668,7 +667,6 @@ function lockVault() {
   // Clear plaintext from the page and memory when locking.
   entries = [];
   visiblePasswords.clear();
-  selectMode = false;
   selectedEntryIds.clear();
   syncSelectionUI();
   editingId = null;
@@ -949,8 +947,8 @@ function render() {
     }).join('');
 
     return `
-    <article class="card${selectMode && selectedEntryIds.has(entry.id) ? ' selected' : ''}" data-entry-id="${escapeHtml(entry.id)}" style="animation-delay:${index * 60}ms">
-      ${selectMode ? `<span class="select-badge${selectedEntryIds.has(entry.id) ? ' checked' : ''}">${selectedEntryIds.has(entry.id) ? '\u2713' : ''}</span>` : ''}
+    <article class="card${selectedEntryIds.has(entry.id) ? ' selected' : ''}" data-entry-id="${escapeHtml(entry.id)}" style="animation-delay:${index * 60}ms">
+      <button type="button" class="select-badge${selectedEntryIds.has(entry.id) ? ' checked' : ''}" onclick="event.stopPropagation();toggleEntrySelection('${escapeJs(entry.id)}')" aria-label="Select this card" title="Select card">✓</button>
       <div class="card-head">
         <span class="drag-handle" data-drag-handle role="button" tabindex="0" aria-label="Hold and drag to reorder ${escapeHtml(entry.site)}, or use arrow keys" title="Hold to rearrange">↕</span>
         <button class="avatar avatar-trigger" type="button" onclick="openEntryDetails('${escapeJs(entry.id)}')" aria-label="Open details for ${escapeHtml(entry.site)}" title="Open full details">${escapeHtml(initial)}</button>
@@ -1070,8 +1068,8 @@ function handleAndroidBack() {
     closeSidebar();
     return true;
   }
-  if (selectMode) {
-    exitSelectMode();
+  if (selectedEntryIds.size) {
+    clearSelection();
     return true;
   }
   if (detailEntryId) {
@@ -1238,38 +1236,21 @@ async function moveEntryField(id, index, direction) {
   }
 }
 
-// MULTI-SELECT: pick several cards, then delete them together or combine
-// them into one card as first, second, ... accounts (notes merged into one).
-function toggleSelectMode() {
-  if (selectMode) exitSelectMode();
-  else enterSelectMode();
-}
-
-function enterSelectMode() {
-  if (!vaultUnlocked) return;
-  if (detailEntryId) closeEntryDetails();
-  selectMode = true;
-  selectedEntryIds.clear();
-  syncSelectionUI();
-  render();
-}
-
-function exitSelectMode() {
-  selectMode = false;
+// MULTI-SELECT: the circle-check button on each card toggles its
+// selection; the bottom bar (shown while anything is selected) deletes
+// the picks together or combines them into one card as first, second,
+// ... accounts (notes merged into one).
+function clearSelection() {
   selectedEntryIds.clear();
   syncSelectionUI();
   render();
 }
 
 function syncSelectionUI() {
+  const hasSelection = selectedEntryIds.size > 0;
   const bar = byId('selectionBar');
-  if (bar) bar.classList.toggle('hidden', !selectMode);
-  document.body.classList.toggle('selecting', selectMode);
-  const selectBtn = byId('selectBtnTop');
-  if (selectBtn) {
-    selectBtn.textContent = selectMode ? 'Cancel' : 'Select';
-    selectBtn.classList.toggle('active', selectMode);
-  }
+  if (bar) bar.classList.toggle('hidden', !hasSelection);
+  document.body.classList.toggle('selecting', hasSelection);
   const count = byId('selectionCount');
   if (count) count.textContent = `${selectedEntryIds.size} selected`;
   const combineBtn = byId('combineSelectedBtn');
@@ -1279,7 +1260,7 @@ function syncSelectionUI() {
 }
 
 function toggleEntrySelection(id) {
-  if (!selectMode || !id) return;
+  if (!id) return;
   if (selectedEntryIds.has(id)) selectedEntryIds.delete(id);
   else selectedEntryIds.add(id);
   render();
@@ -1287,7 +1268,7 @@ function toggleEntrySelection(id) {
 }
 
 function openBulkDeleteConfirmation() {
-  if (!selectMode || !selectedEntryIds.size || !vaultUnlocked) return;
+  if (!selectedEntryIds.size || !vaultUnlocked) return;
   pendingDeleteIds = [...selectedEntryIds];
   deleteEntryId = null;
   byId('deleteEntryName').textContent = `${pendingDeleteIds.length} password cards`;
@@ -1298,7 +1279,7 @@ function openBulkDeleteConfirmation() {
 }
 
 async function combineSelectedEntries() {
-  if (!selectMode || !vaultUnlocked) return;
+  if (!vaultUnlocked) return;
   const chosen = entries.filter(entry => selectedEntryIds.has(entry.id));
   if (chosen.length < 2) {
     showToast('Select at least 2 cards to combine');
@@ -1345,7 +1326,7 @@ async function combineSelectedEntries() {
     showToast('Could not combine. Please try again.');
     return;
   }
-  exitSelectMode();
+  clearSelection();
   showToast(`Combined ${chosen.length} cards into one`);
 }
 
@@ -1403,7 +1384,7 @@ async function confirmDeleteEntry() {
   }
   try {
     await save();
-    if (bulkIds) exitSelectMode();
+    if (bulkIds) clearSelection();
     else {
       render();
       if (detailEntryId) renderEntryDetails();
@@ -1914,7 +1895,7 @@ function beginHoldDragWatch(kind, source, entryId, fromIndex, event) {
 // Buttons/links/inputs keep their normal behaviour; a quick move scrolls the
 // page as usual, only a steady hold turns into a drag.
 byId('list').addEventListener('pointerdown', event => {
-  if (!vaultUnlocked || entryReorderBusy || selectMode) return;
+  if (!vaultUnlocked || entryReorderBusy) return;
   const card = event.target.closest('.card');
   if (!card) return;
   if (event.target.closest('button, a, input, textarea, select')) return;
@@ -1925,15 +1906,7 @@ byId('list').addEventListener('pointerdown', event => {
   beginHoldDragWatch('card', card, card.dataset.entryId, fromIndex, event);
 });
 
-// While selecting, tapping anywhere on a card toggles its selection.
-byId('list').addEventListener('click', event => {
-  if (!selectMode) return;
-  const card = event.target.closest('.card');
-  if (!card) return;
-  event.preventDefault();
-  event.stopPropagation();
-  toggleEntrySelection(card.dataset.entryId);
-}, true);
+
 
 // Label drag: press and hold a detail label row (full details tab).
 byId('detailContent').addEventListener('pointerdown', event => {
