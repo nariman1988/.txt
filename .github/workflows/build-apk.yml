@@ -75,3 +75,32 @@ jobs:
           name: bluevault-apk
           path: BlueVault-debug.apk
           if-no-files-found: error
+
+  publish:
+    name: Commit APK to branch
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+
+      - name: Download built APK
+        uses: actions/download-artifact@v4
+        with:
+          name: bluevault-apk
+
+      - name: Commit APK ([skip ci])
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -f BlueVault-debug.apk
+          if git diff --cached --quiet; then
+            echo "APK unchanged, nothing to commit"
+            exit 0
+          fi
+          git commit -m "CI: built BlueVault-debug.apk [skip ci]"
+          git push origin "HEAD:${{ github.ref_name }}"
