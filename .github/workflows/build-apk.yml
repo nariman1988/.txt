@@ -67,9 +67,9 @@ jobs:
               for node in root.iter():
                   if node.tag in ('failure', 'error', 'system-out') and node.text:
                       lines.extend(line for line in node.text.splitlines() if 'bounds=' in line)
-          for index, line in enumerate(lines):
-              line = line.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
-              print(f'::error file=layout,line={index + 1}::{line}')
+          message = ' | '.join(lines)
+          message = message.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+          print(f'::error file=layout,line=1::{message}')
           PY
 
       - name: Build debug APK
