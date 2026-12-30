@@ -21,7 +21,7 @@
 <title>.txt</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=25">
+<link rel="stylesheet" href="styles.css?v=26">
 </head>
 <body>
 
@@ -182,6 +182,21 @@
       <div class="modal-foot">
         <button class="btn ghost" type="button" onclick="closeModal()">Cancel</button>
         <button class="btn primary" type="button" id="saveBtn" onclick="saveEntry()">Save Password</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- SINGLE OR MULTIPLE ACCOUNT CHOICE (shown by + Add) -->
+  <div id="accountChoiceModal" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="accountChoiceTitle">
+    <div class="modal delete-modal">
+      <div class="delete-modal-head">
+        <button class="close-btn delete-close" type="button" onclick="closeAccountChoice()" aria-label="Close"><svg class="icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+        <h2 id="accountChoiceTitle">One account or multiple?</h2>
+        <p>Choose how you want to save this password. You can add more accounts later by editing the card.</p>
+      </div>
+      <div class="account-choice-actions">
+        <button class="btn ghost" type="button" onclick="chooseSingleAccount()">Just one account</button>
+        <button class="btn primary" type="button" onclick="chooseMultipleAccounts()">Multiple accounts in one card</button>
       </div>
     </div>
   </div>
@@ -399,7 +414,7 @@
 <!-- TOAST -->
 <div id="toast" class="toast hidden" role="status">Copied!</div>
 
-<script src="app.js?v=23"></script>
-<script src="features.js?v=14"></script>
+<script src="app.js?v=24"></script>
+<script src="features.js?v=15"></script>
 </body>
 </html>

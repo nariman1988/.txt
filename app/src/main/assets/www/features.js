@@ -215,7 +215,7 @@ function addSidebarPasswordToForm() {
   const reference = sidebarGeneratedReference;
   const password = sidebarGeneratedPassword;
   closeSidebar();
-  openAdd();
+  openAddForm(false);
   byId('fSite').value = reference;
   byId('fPassword').value = password;
   updateStrength();
@@ -409,6 +409,10 @@ function buildTextExport(items) {
       const number = offset + 2;
       if (account.label) lines.push(`  Account ${number}: ${formatFriendlyValue(account.label)}`);
       lines.push(`  Account ${number} password: ${formatExportPassword(account.password)}`);
+      (account.fields || []).forEach(field => {
+        const fieldLabel = formatFriendlyText(field.label || 'Field').replace(/:/g, ' ');
+        lines.push(`  Account ${number} ${fieldLabel}: ${formatFriendlyValue(field.value)}`);
+      });
     });
     entry.fields.forEach(field => {
       const label = formatFriendlyText(field.label || 'Field').replace(/:/g, ' ');
@@ -506,13 +510,25 @@ function applyTextDetail(entry, label, value) {
   const normalizedLabel = label.toLowerCase().replace(/[_-]/g, ' ').trim();
   const accountPasswordMatch = normalizedLabel.match(/^account\s+(\d+)\s+password$/);
   const accountMatch = normalizedLabel.match(/^account\s+(\d+)$/);
+  const accountFieldMatch = normalizedLabel.match(/^account\s+(\d+)\s+(.+)$/);
+  const ensureAccountSlot = accountIndex => {
+    if (!Array.isArray(entry.accounts)) entry.accounts = [];
+    while (entry.accounts.length <= accountIndex) entry.accounts.push({ label: '', password: '', fields: [] });
+    if (!Array.isArray(entry.accounts[accountIndex].fields)) entry.accounts[accountIndex].fields = [];
+    return entry.accounts[accountIndex];
+  };
   if (accountPasswordMatch || accountMatch) {
     const accountIndex = Number((accountPasswordMatch || accountMatch)[1]) - 1;
     if (accountIndex >= 0 && accountIndex < 50) {
-      if (!Array.isArray(entry.accounts)) entry.accounts = [];
-      while (entry.accounts.length <= accountIndex) entry.accounts.push({ label: '', password: '' });
-      if (accountPasswordMatch) entry.accounts[accountIndex].password = value;
-      else entry.accounts[accountIndex].label = value;
+      const account = ensureAccountSlot(accountIndex);
+      if (accountPasswordMatch) account.password = value;
+      else account.label = value;
+    }
+  } else if (accountFieldMatch) {
+    const accountIndex = Number(accountFieldMatch[1]) - 1;
+    const fieldLabel = label.trim().replace(/^account\s+\d+\s+/i, '').trim();
+    if (accountIndex >= 0 && accountIndex < 50 && fieldLabel) {
+      ensureAccountSlot(accountIndex).fields.push({ label: fieldLabel, value });
     }
   } else if (['account', 'account label', 'accountlabel', 'accounttype', 'account type', 'category'].includes(normalizedLabel)) {
     entry.accountLabel = value;
@@ -528,6 +544,7 @@ function applyTextDetail(entry, label, value) {
 function isKnownTextDetailLabel(label) {
   const normalized = label.toLowerCase().replace(/[_-]/g, ' ').trim();
   if (/^account\s+\d+(\s+password)?$/.test(normalized)) return true;
+  if (/^account\s+\d+\s+.+$/.test(normalized)) return true;
   return ['account', 'account label', 'accountlabel', 'accounttype', 'account type', 'category', 'url', 'notes', 'note', 'email', 'username', 'phone', 'phone number'].includes(normalized);
 }
 

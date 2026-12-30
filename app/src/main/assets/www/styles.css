@@ -500,3 +500,14 @@ html[data-theme="dark"] .btn.danger:hover{background:#991B1B}
 /* Extra-account password fields use the same font as every other input
    (the main password field keeps its monospace font). */
 .account-password-box .account-password-input{font-family:'Inter',system-ui,-apple-system,sans-serif;font-size:14px;font-weight:400}
+
+/* PER-ACCOUNT LABEL ROWS + SINGLE/MULTIPLE CHOICE */
+.account-fields-list{display:flex;flex-direction:column;gap:6px}
+.account-field-row{display:grid;grid-template-columns:minmax(74px,86px) minmax(0,1fr) 26px;gap:6px;align-items:center}
+.account-field-row .input{padding:8px 10px;font-size:13.5px;min-width:0}
+.account-field-remove{width:26px;height:34px}
+.add-account-label-btn{width:100%;border:1.5px dashed var(--border-blue);background:var(--blue-50);color:var(--blue);font-weight:700;font-size:12.5px;padding:8px;border-radius:10px;transition:.15s}
+.add-account-label-btn:hover{background:var(--blue-light)}
+.ps-account-field{padding:7px 0}
+.account-choice-actions{display:flex;flex-direction:column;gap:10px;padding:20px 28px 24px}
+.account-choice-actions .btn{width:100%}

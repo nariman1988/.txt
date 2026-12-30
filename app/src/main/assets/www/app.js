@@ -222,12 +222,26 @@ function normalizeEntries(value) {
     const rawAccounts = Array.isArray(item.accounts)
       ? item.accounts.filter(account => account && typeof account === 'object').map(account => ({
           label: String(account.label || ''),
-          password: String(account.password || '')
+          password: String(account.password || ''),
+          fields: Array.isArray(account.fields)
+            ? account.fields.filter(field => field && typeof field === 'object').map(field => ({
+                label: String(field.label || 'Field'),
+                value: String(field.value || '')
+              })).slice(0, 50)
+            : []
         })).slice(0, 50)
       : [];
+    const itemFields = Array.isArray(item.fields)
+      ? item.fields.filter(field => field && typeof field === 'object').map(field => ({
+          label: String(field.label || 'Field'),
+          value: String(field.value || '')
+        }))
+      : [];
+    const primaryFields = itemFields.length ? itemFields : ((rawAccounts[0] && rawAccounts[0].fields) || []);
     const primary = {
       label: String(item.accountLabel || item.account || item.label || (rawAccounts[0] && rawAccounts[0].label) || ''),
-      password: String(item.password || (rawAccounts[0] && rawAccounts[0].password) || '')
+      password: String(item.password || (rawAccounts[0] && rawAccounts[0].password) || ''),
+      fields: primaryFields
     };
     const extras = rawAccounts.slice(1).filter(account => account.password);
     const accounts = primary.password ? [primary, ...extras] : extras;
@@ -238,10 +252,7 @@ function normalizeEntries(value) {
       url: String(item.url || ''),
       password: accounts.length ? accounts[0].password : '',
       accounts,
-      fields: Array.isArray(item.fields) ? item.fields.filter(field => field && typeof field === 'object').map(field => ({
-        label: String(field.label || 'Field'),
-        value: String(field.value || '')
-      })) : [],
+      fields: primaryFields,
       notes: String(item.notes || ''),
       updated: Number(item.updated) || Date.now()
     };
@@ -249,12 +260,20 @@ function normalizeEntries(value) {
 }
 
 function entryAccounts(entry) {
+  const normalizeFields = fields => (Array.isArray(fields) ? fields : [])
+    .filter(field => field && typeof field === 'object')
+    .map(field => ({ label: String(field.label || 'Field'), value: String(field.value || '') }))
+    .filter(field => field.value);
   if (Array.isArray(entry.accounts)) {
     const valid = entry.accounts.filter(account => account && account.password)
-      .map(account => ({ label: String(account.label || ''), password: String(account.password) }));
+      .map((account, index) => ({
+        label: String(account.label || ''),
+        password: String(account.password),
+        fields: index === 0 ? normalizeFields(entry.fields) : normalizeFields(account.fields)
+      }));
     if (valid.length) return valid;
   }
-  return entry.password ? [{ label: entry.accountLabel || '', password: entry.password }] : [];
+  return entry.password ? [{ label: entry.accountLabel || '', password: entry.password, fields: normalizeFields(entry.fields) }] : [];
 }
 
 function readLegacyEntries() {
@@ -902,9 +921,11 @@ function render() {
       const accountIndex = extraIndex + 1;
       const accountVisible = visiblePasswords.has(`${entry.id}#${accountIndex}`);
       const accountDisplay = accountVisible ? account.password : '•'.repeat(Math.min(account.password.length, 14));
+      const accountFieldsHtml = (account.fields || []).map(field => `
+            <span class="detail-row ps-account-field"><span class="detail-label">${escapeHtml(field.label)}</span><span class="detail-value">${escapeHtml(field.value)}</span></span>`).join('');
       return `
           <div class="ps-account">
-            <div class="ps-label">${escapeHtml(account.label || `Account ${accountIndex + 1}`)}</div>
+            <div class="ps-label">${escapeHtml(account.label || `Account ${accountIndex + 1}`)}</div>${accountFieldsHtml}
             <div class="ps-value-row"><span class="ps-value">${escapeHtml(accountDisplay)}</span></div>
             <div class="ps-actions">
               <button class="ps-btn eye" type="button" onclick="toggleAccountPw('${escapeJs(entry.id)}', ${accountIndex})">${accountVisible ? icon('eyeOff') + ' Hide' : icon('eye') + ' Show'}</button>
@@ -992,13 +1013,14 @@ function renderEntryDetails() {
     const accountVisible = accountIndex === 0 ? visiblePasswords.has(entry.id) : visiblePasswords.has(`${entry.id}#${accountIndex}`);
     const accountDisplay = accountVisible ? account.password : '•'.repeat(Math.min(account.password.length, 14));
     const accountStrength = strength(account.password);
+    const accountFieldsHtml = accountIndex === 0 ? '' : (account.fields || []).map(field => `<span class="detail-row"><span class="detail-label">${escapeHtml(field.label)}</span><span class="detail-value">${escapeHtml(field.value)}</span><button class="copy-btn" type="button" onclick="event.stopPropagation();copyText('${escapeJs(field.value)}')" title="Copy">${icon('copy')} Copy</button></span>`).join('');
     const heading = accountIndex === 0
       ? (account.label ? `${escapeHtml(account.label)} password` : 'Password')
       : escapeHtml(account.label || `Account ${accountIndex + 1}`);
     const toggle = accountIndex === 0
       ? `togglePw('${escapeJs(entry.id)}')`
       : `toggleAccountPw('${escapeJs(entry.id)}', ${accountIndex})`;
-    return `<section class="detail-panel detail-password-panel"><h3>${heading} <span class="strength-dot" style="background:${accountStrength.color}"></span> ${accountStrength.label}</h3><div class="ps-value-row"><span class="ps-value">${escapeHtml(accountDisplay)}</span></div><div class="ps-actions"><button class="ps-btn eye" type="button" onclick="${toggle}">${accountVisible ? icon('eyeOff') + ' Hide' : icon('eye') + ' Show'}</button><button class="ps-btn copy" type="button" onclick="copyText('${escapeJs(account.password)}')">${icon('copy')} Copy</button></div></section>`;
+    return `<section class="detail-panel detail-password-panel"><h3>${heading} <span class="strength-dot" style="background:${accountStrength.color}"></span> ${accountStrength.label}</h3>${accountFieldsHtml}<div class="ps-value-row"><span class="ps-value">${escapeHtml(accountDisplay)}</span></div><div class="ps-actions"><button class="ps-btn eye" type="button" onclick="${toggle}">${accountVisible ? icon('eyeOff') + ' Hide' : icon('eye') + ' Show'}</button><button class="ps-btn copy" type="button" onclick="copyText('${escapeJs(account.password)}')">${icon('copy')} Copy</button></div></section>`;
   }).join('');
   const date = new Date(entry.updated).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
   byId('detailTitle').textContent = entry.site;
@@ -1021,6 +1043,10 @@ function renderEntryDetails() {
 function handleAndroidBack() {
   if (!byId('deleteModal').classList.contains('hidden')) {
     closeDeleteConfirmation();
+    return true;
+  }
+  if (!byId('accountChoiceModal').classList.contains('hidden')) {
+    closeAccountChoice();
     return true;
   }
   if (!byId('modalOverlay').classList.contains('hidden')) {
@@ -1260,6 +1286,26 @@ async function confirmDeleteEntry() {
 function openAdd() {
   if (!vaultUnlocked) return;
   if (detailEntryId) closeEntryDetails();
+  byId('accountChoiceModal').classList.remove('hidden');
+}
+
+function closeAccountChoice() {
+  byId('accountChoiceModal').classList.add('hidden');
+}
+
+function chooseSingleAccount() {
+  closeAccountChoice();
+  openAddForm(false);
+}
+
+function chooseMultipleAccounts() {
+  closeAccountChoice();
+  openAddForm(true);
+}
+
+function openAddForm(multiple = false) {
+  if (!vaultUnlocked) return;
+  if (detailEntryId) closeEntryDetails();
   editingId = null;
   byId('modalTitle').textContent = 'New Password';
   byId('saveBtn').textContent = 'Save Password';
@@ -1272,6 +1318,7 @@ function openAdd() {
   byId('accountsList').innerHTML = '';
   addFieldRow('Email', '');
   addFieldRow('Username', '');
+  if (multiple) addAccountRow();
   updateStrength();
   byId('modalOverlay').classList.remove('hidden');
   document.body.classList.add('editing-active');
@@ -1293,7 +1340,7 @@ function openEdit(id) {
   byId('fieldsList').innerHTML = '';
   (entry.fields.length ? entry.fields : [{ label: 'Email', value: '' }]).forEach(field => addFieldRow(field.label, field.value));
   byId('accountsList').innerHTML = '';
-  entryAccounts(entry).slice(1).forEach(account => addAccountRow(account.label, account.password));
+  entryAccounts(entry).slice(1).forEach(account => addAccountRow(account.label, account.password, account.fields));
   updateStrength();
   byId('modalOverlay').classList.remove('hidden');
   document.body.classList.add('editing-active');
@@ -1327,17 +1374,40 @@ function addFieldRow(label = '', value = '') {
   byId('fieldsList').appendChild(row);
 }
 
-function addAccountRow(label = '', password = '') {
+function addAccountFieldRow(list, label = '', value = '') {
+  const row = document.createElement('div');
+  row.className = 'account-field-row';
+  row.innerHTML = `
+    <input class="input account-field-label-input" placeholder="Label" value="${escapeHtml(label)}" autocomplete="off">
+    <input class="input account-field-value-input" placeholder="Value" value="${escapeHtml(value)}" autocomplete="off">
+    <button class="remove-field account-field-remove" type="button" onclick="this.closest('.account-field-row').remove()" title="Remove label" aria-label="Remove label">${icon('close')}</button>`;
+  list.appendChild(row);
+}
+
+function addAccountField(button, label = '', value = '') {
+  const accountRow = button.closest('.account-row');
+  const list = accountRow && accountRow.querySelector('.account-fields-list');
+  if (list) addAccountFieldRow(list, label, value);
+}
+
+function addAccountRow(label = '', password = '', fields = null) {
   const row = document.createElement('div');
   row.className = 'account-row';
   row.innerHTML = `
     <button class="remove-field account-remove" type="button" onclick="this.closest('.account-row').remove()" title="Remove account" aria-label="Remove account">${icon('close')}</button>
     <input class="input account-name-input" placeholder="Email / account name" value="${escapeHtml(label)}" autocomplete="off">
+    <div class="account-fields-list"></div>
+    <button class="add-account-label-btn" type="button" onclick="addAccountField(this)">+ Add label</button>
     <div class="password-box account-password-box">
       <input type="password" class="password-input account-password-input" placeholder="Password for this account" value="${escapeHtml(password)}" autocomplete="off">
       <button type="button" class="eye-btn" onclick="toggleAccountPasswordVisibility(this)" title="Show / hide" aria-label="Show or hide account password">${icon('eye')}</button>
     </div>`;
   byId('accountsList').appendChild(row);
+  const list = row.querySelector('.account-fields-list');
+  const fieldsToShow = Array.isArray(fields) && fields.length
+    ? fields
+    : [{ label: 'Email', value: '' }, { label: 'Username', value: '' }];
+  fieldsToShow.forEach(field => addAccountFieldRow(list, field.label || '', field.value || ''));
 }
 
 function toggleAccountPasswordVisibility(button) {
@@ -1371,7 +1441,11 @@ async function saveEntry() {
     { label: accountLabel, password },
     ...[...document.querySelectorAll('.account-row')].map(row => ({
       label: row.querySelector('.account-name-input').value.trim(),
-      password: row.querySelector('.account-password-input').value
+      password: row.querySelector('.account-password-input').value,
+      fields: [...row.querySelectorAll('.account-field-row')].map(fieldRow => ({
+        label: fieldRow.querySelector('.account-field-label-input').value.trim() || 'Field',
+        value: fieldRow.querySelector('.account-field-value-input').value.trim()
+      })).filter(field => field.value)
     })).filter(account => account.password)
   ];
   const data = {
@@ -1766,6 +1840,9 @@ byId('eyeBtnForm').addEventListener('click', () => {
 });
 byId('modalOverlay').addEventListener('click', event => {
   if (event.target.id === 'modalOverlay') closeModal();
+});
+byId('accountChoiceModal').addEventListener('click', event => {
+  if (event.target.id === 'accountChoiceModal') closeAccountChoice();
 });
 byId('deleteCloseBtn').addEventListener('click', closeDeleteConfirmation);
 byId('deleteCancelBtn').addEventListener('click', closeDeleteConfirmation);
