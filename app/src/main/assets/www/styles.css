@@ -258,9 +258,11 @@ body{padding-bottom:var(--safe-bottom)}
 .topbar-inner{gap:12px}
 .menu-btn{width:44px;height:44px;flex:0 0 44px;display:flex;align-items:center;justify-content:center;background:#fff;border:1.5px solid var(--border);border-radius:12px;color:var(--blue);transition:.15s}
 
-.sidebar-overlay{position:fixed;inset:0;background:rgba(15,23,42,.35);z-index:110}
-.sidebar{position:fixed;top:0;bottom:0;left:0;width:min(320px,85vw);z-index:120;background:#fff;display:flex;flex-direction:column;padding:20px;box-shadow:12px 0 40px rgba(15,23,42,.16);animation:sidebarIn .2s ease;overflow-y:auto}
-@keyframes sidebarIn{from{transform:translateX(-100%)}to{transform:translateX(0)}}
+.sidebar-overlay{position:fixed;inset:0;background:rgba(15,23,42,.35);z-index:110;animation:sidebarFade .38s ease}
+.sidebar{position:fixed;top:0;bottom:0;left:0;width:min(320px,85vw);z-index:120;background:#fff;display:flex;flex-direction:column;padding:20px;box-shadow:12px 0 40px rgba(15,23,42,.16);animation:sidebarIn .38s cubic-bezier(.22,.9,.28,1);overflow-y:auto}
+@keyframes sidebarIn{from{transform:translateX(-104%);opacity:.4}to{transform:translateX(0);opacity:1}}
+@keyframes sidebarFade{from{opacity:0}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){.sidebar,.sidebar-overlay{animation:none}}
 .sidebar-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:24px}
 .sidebar-head strong{font-size:26px;letter-spacing:-1px}
 .sidebar-section-label{font-size:11px;font-weight:800;letter-spacing:.09em;text-transform:uppercase;color:var(--muted2);margin:14px 0 8px}
@@ -459,6 +461,11 @@ body.hold-dragging,body.hold-dragging *{cursor:grabbing!important}
 .select-badge.checked{background:var(--blue);color:#fff;box-shadow:0 4px 12px rgba(37,99,235,.4)}
 .select-badge svg{width:16px;height:16px;flex-shrink:0}
 .select-badge:active{transform:scale(.92)}
+.password-stack .ps-account-name{color:var(--blue);font-size:13px;text-transform:none;letter-spacing:.02em}
+.detail-name-hl{color:var(--blue)}
+.card-account-label{background:var(--blue);border-color:var(--blue);color:#fff}
+.account-row-head .account-name-input{background:var(--blue-50);border-color:var(--border-blue);color:var(--text);font-weight:600}
+.account-first-name .input{background:var(--blue-50);border-color:var(--border-blue);font-weight:600}
 @media (min-width:721px){.card-head{padding-right:46px}}
 .selection-bar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(14px + var(--safe-bottom));z-index:70;display:flex;align-items:center;gap:10px;background:var(--bg);border:1.5px solid var(--border-blue);border-radius:18px;padding:10px 12px;box-shadow:0 16px 40px rgba(15,23,42,.28);max-width:calc(100vw - 20px);flex-wrap:wrap;justify-content:center}
 .selection-bar.hidden{display:none}

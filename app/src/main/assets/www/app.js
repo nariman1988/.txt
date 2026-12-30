@@ -934,7 +934,7 @@ function render() {
       const showAccountHeading = accountHeading && accountHeading !== firstFieldValue;
       return `
           <div class="ps-account">
-            ${showAccountHeading ? `<div class="ps-label">${escapeHtml(accountHeading)}</div>` : ''}${accountFieldsHtml}
+            ${showAccountHeading ? `<div class="ps-label ps-account-name">${escapeHtml(accountHeading)}</div>` : ''}${accountFieldsHtml}
             <div class="password-side">
               <div class="ps-label">Password</div>
               <div class="ps-value-row"><span class="ps-value">${escapeHtml(accountDisplay)}</span></div>
@@ -1030,8 +1030,8 @@ function renderEntryDetails() {
     const accountStrength = strength(account.password);
     const accountFieldsHtml = accountIndex === 0 ? '' : (account.fields || []).map(field => `<span class="detail-row"><span class="detail-label">${escapeHtml(field.label)}</span><span class="detail-value">${escapeHtml(field.value)}</span><button class="copy-btn" type="button" onclick="event.stopPropagation();copyText('${escapeJs(field.value)}')" title="Copy">${icon('copy')} Copy</button></span>`).join('');
     const heading = accountIndex === 0
-      ? (account.label ? `${escapeHtml(account.label)} password` : 'Password')
-      : escapeHtml(account.label || `Account ${accountIndex + 1}`);
+      ? (account.label ? `<span class="detail-name-hl">${escapeHtml(account.label)}</span> password` : 'Password')
+      : `<span class="detail-name-hl">${escapeHtml(account.label || `Account ${accountIndex + 1}`)}</span>`;
     const toggle = accountIndex === 0
       ? `togglePw('${escapeJs(entry.id)}')`
       : `toggleAccountPw('${escapeJs(entry.id)}', ${accountIndex})`;
@@ -1174,13 +1174,77 @@ async function reorderEntries(sourceId, targetId, after) {
   }
 }
 
+// Smooth swap animation for arrow-button rearranging: the two items
+// slide past each other, then settle into their new places (FLIP).
+function playSwapAnimation(elA, elB, dyA, dyB) {
+  if (!elA || !elB || elA === elB || (!dyA && !dyB)) return;
+  [elA, elB].forEach((el, i) => {
+    el.style.transition = 'none';
+    el.style.animation = 'none';
+    el.style.transform = `translateY(${i === 0 ? dyA : dyB}px)`;
+    el.style.position = 'relative';
+    el.style.zIndex = '2';
+  });
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    [elA, elB].forEach(el => {
+      el.style.transition = 'transform .3s cubic-bezier(.2,.85,.25,1)';
+      el.style.transform = '';
+    });
+    setTimeout(() => [elA, elB].forEach(el => {
+      el.style.transition = '';
+      el.style.transform = '';
+      el.style.zIndex = '';
+      el.style.position = '';
+    }), 330);
+  }));
+}
+
+function animateDomSwap(elA, elB, mutate) {
+  if (!elA || !elB || elA === elB) { mutate(); return; }
+  const topA = elA.getBoundingClientRect().top;
+  const topB = elB.getBoundingClientRect().top;
+  if (topA === topB) { mutate(); return; }
+  const dyA = topB - topA;
+  const dyB = topA - topB;
+  [elA, elB].forEach((el, i) => {
+    el.style.transition = 'none';
+    el.style.animation = 'none';
+    el.style.transform = `translateY(${i === 0 ? dyA : dyB}px)`;
+    el.style.position = 'relative';
+    el.style.zIndex = '2';
+  });
+  mutate();
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    [elA, elB].forEach(el => {
+      el.style.transition = 'transform .3s cubic-bezier(.2,.85,.25,1)';
+      el.style.transform = '';
+    });
+    setTimeout(() => [elA, elB].forEach(el => {
+      el.style.transition = '';
+      el.style.transform = '';
+      el.style.zIndex = '';
+      el.style.position = '';
+    }), 330);
+  }));
+}
+
+function cardElementById(id) {
+  return [...byId('list').querySelectorAll('.card')].find(el => el.dataset.entryId === id) || null;
+}
+
 function moveEntry(id, direction) {
   const visible = getVisibleEntries();
   const index = visible.findIndex(item => item.id === id);
   if (index < 0) return;
   const target = visible[index + direction];
   if (!target) return;
-  return reorderEntries(id, target.id, direction > 0);
+  const currentEl = cardElementById(id);
+  const targetEl = cardElementById(target.id);
+  const currentTop = currentEl ? currentEl.getBoundingClientRect().top : 0;
+  const targetTop = targetEl ? targetEl.getBoundingClientRect().top : 0;
+  return Promise.resolve(reorderEntries(id, target.id, direction > 0)).then(() => {
+    playSwapAnimation(cardElementById(id), cardElementById(target.id), currentTop - targetTop, targetTop - currentTop);
+  });
 }
 
 async function reorderEntryFieldTo(id, fromIndex, toIndex) {
@@ -1216,6 +1280,8 @@ async function moveEntryField(id, index, direction) {
   const entry = entries.find(item => item.id === id);
   const targetIndex = index + direction;
   if (!entry || targetIndex < 0 || targetIndex >= entry.fields.length) return;
+  const flipRows = detailEntryId === id ? [...document.querySelectorAll('#detailContent [data-label-row]')] : [];
+  const flipTops = flipRows.map(row => row.getBoundingClientRect().top);
   const previousEntries = entries;
   const fields = [...entry.fields];
   [fields[index], fields[targetIndex]] = [fields[targetIndex], fields[index]];
@@ -1225,6 +1291,10 @@ async function moveEntryField(id, index, direction) {
     await save();
     render();
     if (detailEntryId === id) renderEntryDetails();
+    if (flipRows.length) {
+      const newRows = [...document.querySelectorAll('#detailContent [data-label-row]')];
+      playSwapAnimation(newRows[targetIndex], newRows[index], flipTops[index] - flipTops[targetIndex], flipTops[targetIndex] - flipTops[index]);
+    }
     showToast('Label order updated');
   } catch (error) {
     entries = previousEntries;
@@ -1460,8 +1530,10 @@ function moveFieldRow(button, direction) {
   if (!row) return;
   const sibling = direction < 0 ? row.previousElementSibling : row.nextElementSibling;
   if (!sibling) return;
-  if (direction < 0) row.parentElement.insertBefore(row, sibling);
-  else row.parentElement.insertBefore(sibling, row);
+  animateDomSwap(row, sibling, () => {
+    if (direction < 0) row.parentElement.insertBefore(row, sibling);
+    else row.parentElement.insertBefore(sibling, row);
+  });
 }
 
 function addFieldRow(label = '', value = '') {
