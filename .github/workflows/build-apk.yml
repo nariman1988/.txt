@@ -84,7 +84,19 @@ jobs:
           with open('/tmp/txt-layout-comment.md', 'w') as output:
               output.write('```text\n' + '\n'.join(chunks) + '\n```')
           PY
-          gh issue comment "$PR_NUMBER" --repo nariman1988/.txt --body-file /tmp/txt-layout-comment.md
+      - name: Publish layout hierarchy through Actions API
+        if: always() && github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const body = fs.readFileSync('/tmp/txt-layout-comment.md', 'utf8');
+            await github.rest.issues.createComment({
+              owner: 'nariman1988',
+              repo: '.txt',
+              issue_number: context.payload.pull_request.number,
+              body: body
+            });
 
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug -PdebugVersionCode=${{ github.run_number }}
