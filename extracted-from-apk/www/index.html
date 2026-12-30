@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<meta name="theme-color" content="#2563EB" />
+<script>if (window.AndroidVault) document.documentElement.classList.add('android-app');</script>
+<script>
+(function () {
+  try {
+    var saved = localStorage.getItem('.txt_theme');
+    var theme = saved === 'dark' || saved === 'light' ? saved :
+      (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    document.documentElement.dataset.theme = theme;
+    document.documentElement.style.colorScheme = theme;
+    var themeColor = document.querySelector('meta[name="theme-color"]');
+    if (themeColor) themeColor.setAttribute('content', theme === 'dark' ? '#0F172A' : '#2563EB');
+  } catch (error) {}
+})();
+</script>
+<title>.txt</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css?v=20">
+</head>
+<body>
+
+<!-- LOADING SCREEN -->
+<div id="loader">
+  <div class="loader-inner">
+    <div class="loader-logo">
+      <div class="logo-mark big">.txt</div>
+    </div>
+    <div class="loader-word">.txt</div>
+    <div class="loader-sub">I memorize your passwords<br>so you won't have to do it</div>
+    <div class="loader-joke">dipshit</div>
+    <div class="loader-bar-wrap"><div class="loader-bar"></div></div>
+    <div class="loader-dots"><span></span><span></span><span></span></div>
+    <div class="loader-hint">Opening your vault…</div>
+  </div>
+</div>
+
+<!-- VAULT APPLICATION -->
+<div id="appShell" class="hidden">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <button class="menu-btn" id="menuBtn" type="button" aria-label="Open sidebar" aria-expanded="false">
+        <svg class="icon" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor"/></svg>
+      </button>
+      <div class="brand">
+        <div class="logo-mark">.txt</div>
+        <div class="brand-text">
+          <strong>.txt</strong>
+        </div>
+      </div>
+
+      <div class="search-wrap">
+        <span class="search-icon"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle fill="none" cx="11" cy="11" r="7" stroke="currentColor"/><path fill="none" d="M21 21l-4.3-4.3" stroke="currentColor"/></svg></span>
+        <input id="searchInput" type="text" placeholder="Search website / app…" aria-label="Search website / app" autocomplete="off">
+        <button class="search-clear" id="clearSearchBtn" type="button" title="Clear search" aria-label="Clear search"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </div>
+
+      <div class="top-actions">
+        <button class="lock-btn" id="lockBtn" type="button" title="Lock vault" aria-label="Lock vault">
+          <svg class="icon" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect fill="none" x="3" y="11" width="18" height="10" rx="2" stroke="currentColor"/><path fill="none" d="M7 11V7a5 5 0 0 1 10 0v4" stroke="currentColor"/></svg>
+          <span class="lock-btn-label">Lock</span>
+        </button>
+        <button class="add-btn" id="addBtnTop" type="button">
+          <span class="plus">+</span> Add Password
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="main" id="vaultMain">
+    <div class="main-head">
+      <div>
+        <h1>All Passwords</h1>
+        <p id="countText">0 saved</p>
+      </div>
+      <div class="head-hint">Tap <svg class="icon inline-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path fill="none" d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" stroke="currentColor"/><circle fill="none" cx="12" cy="12" r="3" stroke="currentColor"/></svg> to show or hide a password</div>
+    </div>
+
+    <div id="emptyState" class="empty-state hidden">
+      <div class="empty-icon">+</div>
+      <h2>Your vault is empty</h2>
+      <p>Tap the blue <strong>+</strong> button above to add your first password.<br>Website and details on the left, password on the right.</p>
+      <button class="add-btn large" type="button" onclick="openAdd()">+ Add your first password</button>
+      <div class="empty-example">
+        <span>Example:</span> <strong>Instagram</strong> &nbsp;•&nbsp; Work account &nbsp;•&nbsp; Email, Username, Phone &nbsp;•&nbsp; Password
+      </div>
+    </div>
+
+    <div id="list" class="list"></div>
+
+    <div class="footer-links" aria-label="Project links">
+      <a class="footer-link" href="https://t.me/IMMORTAL_MGS" target="_blank" rel="noopener noreferrer" aria-label="Open Telegram messages for IMMORTAL_MGS">
+        <svg class="footer-icon telegram-icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
+        <span>Telegram: IMMORTAL_MGS</span>
+      </a>
+      <a class="footer-link" href="https://github.com/nariman1988/.txt" target="_blank" rel="noopener noreferrer" aria-label="Open the .txt GitHub project">
+        <svg class="footer-icon github-icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M12 .5C5.7.5.5 5.7.5 12c0 5.1 3.3 9.4 7.9 10.9.6.1.8-.2.8-.6v-2c-3.2.7-3.9-1.5-3.9-1.5-.5-1.3-1.3-1.7-1.3-1.7-1.1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.6-.3-5.3-1.3-5.3-5.7 0-1.3.5-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0C17.7 4.7 18.7 5 18.7 5c.6 1.6.2 2.8.1 3.1.8.8 1.2 1.8 1.2 3.1 0 4.4-2.7 5.4-5.3 5.7.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6 4.6-1.5 7.9-5.8 7.9-10.9C23.5 5.7 18.3.5 12 .5Z"/></svg>
+        <span>GitHub</span>
+      </a>
+    </div>
+    <p class="footer-note" id="footerNote">Encrypted on this device with your master password.</p>
+  </main>
+
+  <!-- FULL PASSWORD DETAILS TAB -->
+  <section id="entryDetailTab" class="main entry-detail-tab hidden" aria-labelledby="detailTitle">
+    <div class="detail-tab-head">
+      <button class="back-btn" id="detailBackBtn" type="button">&larr; Back</button>
+      <div class="detail-tab-title"><span>Password details</span><h1 id="detailTitle">Details</h1></div>
+      <button class="btn ghost" id="detailEditBtn" type="button">Edit</button>
+    </div>
+    <div id="detailContent" class="detail-content"></div>
+  </section>
+
+  <!-- ADD / EDIT MODAL -->
+  <div id="modalOverlay" class="overlay hidden">
+    <div class="modal">
+      <div class="modal-head">
+        <div>
+          <h2 id="modalTitle">New Password</h2>
+          <p>Website and details on the left, password on the right</p>
+        </div>
+        <button class="close-btn" type="button" onclick="closeModal()" title="Close" aria-label="Close"><svg class="icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </div>
+
+      <div class="modal-body">
+        <div class="form-left">
+          <label class="field-label" for="fSite">Website / App <span>*</span></label>
+          <input id="fSite" class="input big-input" placeholder="e.g. Instagram" autocomplete="off">
+
+          <label class="field-label account-label-input" for="fAccountLabel">Account label</label>
+          <input id="fAccountLabel" class="input" placeholder="Work account, Social, Games…" autocomplete="off">
+
+          <label class="field-label" for="fUrl" style="margin-top:18px">Website URL</label>
+          <input id="fUrl" class="input" placeholder="instagram.com" autocomplete="off">
+
+          <div class="fields-head">
+            <label class="field-label">Details — add as many as you need</label>
+            <span class="fields-hint">Email, Username, Phone…</span>
+          </div>
+
+          <div id="fieldsList"></div>
+
+          <button class="add-field-btn" type="button" onclick="addFieldRow()">+ Add another field</button>
+
+          <label class="field-label" for="fNotes" style="margin-top:20px">Notes (optional)</label>
+          <textarea id="fNotes" class="input" rows="2" placeholder="Anything you want to remember…"></textarea>
+        </div>
+
+        <div class="form-right">
+          <label class="field-label" for="fPassword">Password <span>*</span></label>
+          <div class="password-box">
+            <input id="fPassword" type="password" class="password-input" placeholder="••••••••" autocomplete="off">
+            <button type="button" class="eye-btn" id="eyeBtnForm" title="Show / hide" aria-label="Show or hide password"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path fill="none" d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" stroke="currentColor"/><circle fill="none" cx="12" cy="12" r="3" stroke="currentColor"/></svg></button>
+          </div>
+
+          <div class="strength-row">
+            <div class="strength-bar"><div id="strengthFill" class="strength-fill"></div></div>
+            <span id="strengthText">—</span>
+          </div>
+
+          <button class="generate-btn" type="button" onclick="generatePassword()"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect fill="none" x="3" y="3" width="18" height="18" rx="3" stroke="currentColor"/><circle cx="8" cy="8" r="1.1" fill="currentColor" stroke="none"/><circle cx="16" cy="8" r="1.1" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.1" fill="currentColor" stroke="none"/><circle cx="8" cy="16" r="1.1" fill="currentColor" stroke="none"/><circle cx="16" cy="16" r="1.1" fill="currentColor" stroke="none"/></svg> Generate strong password</button>
+
+          <div class="quick-tips">
+            <strong>Tip</strong>
+            <p>Keep it short and memorable for you, long and random for the site. You can always copy it with one tap later.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-foot">
+        <button class="btn ghost" type="button" onclick="closeModal()">Cancel</button>
+        <button class="btn primary" type="button" id="saveBtn" onclick="saveEntry()">Save Password</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- DELETE CONFIRMATION -->
+  <div id="deleteModal" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="deleteTitle" aria-describedby="deleteDescription">
+    <div class="modal delete-modal">
+      <div class="delete-modal-head">
+        <button class="close-btn delete-close" id="deleteCloseBtn" type="button" aria-label="Cancel deletion">
+          <svg class="icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+        <div class="delete-icon" aria-hidden="true">
+          <svg class="icon" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6M10 11v6M14 11v6"/></svg>
+        </div>
+        <h2 id="deleteTitle">Delete this password?</h2>
+        <p id="deleteDescription">You’re about to remove a saved login from your vault.</p>
+      </div>
+      <div class="delete-modal-body">
+        <div class="delete-entry-preview">
+          <span>Website / app</span>
+          <strong id="deleteEntryName">Saved entry</strong>
+        </div>
+        <p class="delete-warning">This action can’t be undone. Export a backup first if you may need this password later.</p>
+      </div>
+      <div class="modal-foot delete-modal-foot">
+        <button class="btn ghost" id="deleteCancelBtn" type="button">Cancel</button>
+        <button class="btn danger" id="deleteConfirmBtn" type="button">
+          <svg class="icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+          Delete password
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- SIDEBAR -->
+  <div id="sidebarOverlay" class="sidebar-overlay hidden"></div>
+  <aside id="sidebar" class="sidebar hidden" aria-label="Vault sidebar">
+    <div class="sidebar-head">
+      <strong>.txt</strong>
+      <button class="close-btn" id="closeSidebarBtn" type="button" aria-label="Close sidebar"><svg class="icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </div>
+    <div class="sidebar-section-label">Vault</div>
+    <button class="sidebar-item" id="sidebarImportBtn" type="button">Import passwords</button>
+    <button class="sidebar-item" id="sidebarExportBtn" type="button">Export passwords</button>
+    <button class="sidebar-item sidebar-theme-btn" id="themeToggleBtn" data-theme-toggle type="button" title="Switch to dark mode" aria-label="Switch to dark mode" aria-pressed="false">
+      <svg class="icon theme-icon theme-icon-moon" width="19" height="19" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8Z"/></svg>
+      <svg class="icon theme-icon theme-icon-sun" width="19" height="19" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.66 6.34l1.41-1.41"/></svg>
+      <span class="theme-toggle-label">Dark mode</span>
+    </button>
+    <div class="sidebar-section-label">Password generator</div>
+    <div class="sidebar-generator">
+      <label class="field-label" for="sidebarPasswordReference">Password reference</label>
+      <input id="sidebarPasswordReference" class="input" type="text" placeholder="e.g. Nariman" autocomplete="off">
+      <label class="field-label" for="sidebarPasswordStrength">Strength preset</label>
+      <select id="sidebarPasswordStrength" class="input">
+        <option value="weak">Weak</option>
+        <option value="fair">Fair</option>
+        <option value="good" selected>Good</option>
+        <option value="strong">Strong</option>
+      </select>
+      <button class="sidebar-item sidebar-generate-btn" id="sidebarGeneratePasswordBtn" type="button">Generate password</button>
+      <p class="sidebar-generator-hint">The reference fills Website / App in the add form. You can edit it and add other labels.</p>
+      <p class="auth-error hidden" id="sidebarGeneratorError" role="alert"></p>
+      <div id="sidebarGeneratedPasswordWrap" class="hidden" aria-live="polite">
+        <label class="field-label" for="sidebarGeneratedPassword">Generated password</label>
+        <input id="sidebarGeneratedPassword" class="input sidebar-generated-password" type="text" readonly aria-label="Generated password">
+        <div class="sidebar-generator-actions">
+          <button class="btn ghost" id="sidebarCopyPasswordBtn" type="button">Copy</button>
+          <button class="btn primary" id="sidebarAddPasswordBtn" type="button">Add password</button>
+        </div>
+      </div>
+    </div>
+    <div class="sidebar-section-label">Security</div>
+    <button class="sidebar-item" id="sidebarChangePasswordBtn" type="button">Change master password</button>
+    <button class="sidebar-item" id="sidebarRemovePasswordBtn" type="button">Remove master password</button>
+    <div class="sidebar-bottom">
+      <a class="footer-link" href="https://t.me/IMMORTAL_MGS" target="_blank" rel="noopener noreferrer" aria-label="Open Telegram messages for IMMORTAL_MGS">
+        <svg class="footer-icon telegram-icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
+        <span>Telegram: IMMORTAL_MGS</span>
+      </a>
+      <a class="footer-link" href="https://github.com/nariman1988/.txt" target="_blank" rel="noopener noreferrer">
+        <svg class="footer-icon github-icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M12 .5C5.7.5.5 5.7.5 12c0 5.1 3.3 9.4 7.9 10.9.6.1.8-.2.8-.6v-2c-3.2.7-3.9-1.5-3.9-1.5-.5-1.3-1.3-1.7-1.3-1.7-1.1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.6-.3-5.3-1.3-5.3-5.7 0-1.3.5-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0C17.7 4.7 18.7 5 18.7 5c.6 1.6.2 2.8.1 3.1.8.8 1.2 1.8 1.2 3.1 0 4.4-2.7 5.4-5.3 5.7.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6 4.6-1.5 7.9-5.8 7.9-10.9C23.5 5.7 18.3.5 12 .5Z"/></svg>
+        <span>GitHub</span>
+      </a>
+    </div>
+  </aside>
+
+  <!-- EXPORT DIALOG -->
+  <div id="exportModal" class="overlay hidden">
+    <div class="modal small-modal">
+      <div class="modal-head">
+        <div><h2>Export passwords</h2><p>Choose a readable or password-protected .txt export</p></div>
+        <button class="close-btn" type="button" data-close="exportModal" aria-label="Close"><svg class="icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </div>
+      <div class="modal-single">
+        <div class="choice-group">
+          <label><input type="radio" name="exportType" value="encrypted"> Encrypted .txt — this app only</label>
+          <label><input type="radio" name="exportType" value="decrypted" checked> Decrypted — readable text</label>
+        </div>
+        <div id="exportPasswordWrap" class="auth-input-wrap">
+          <input id="exportPassword" class="input" type="password" placeholder="Export password" aria-label="Export password" autocomplete="new-password">
+          <button class="auth-show-btn" id="exportShowBtn" type="button">Show</button>
+        </div>
+        <p class="export-info" id="exportInfo">Decrypted .txt: Site -&gt; password, with optional indented Account, Email, Username, and Notes lines.</p>
+        <div id="exportOutputWrap" class="hidden">
+          <label class="field-label" id="exportOutputLabel" for="exportOutput">Export text — copy or download</label>
+          <textarea id="exportOutput" class="input export-text" rows="8" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="Your export will appear here"></textarea>
+          <div class="export-actions">
+            <button class="btn ghost" id="exportCopyBtn" type="button">Copy text</button>
+            <a class="btn primary" id="exportDownloadBtn" href="#" download aria-disabled="true">Download file</a>
+          </div>
+          <p class="export-copy-hint" id="exportCopyHint">The file is created locally on your device — no online storage. If your preview blocks Download, use Copy text and save the pasted text as a .txt file.</p>
+        </div>
+        <p class="auth-error hidden" id="exportError" role="alert"></p>
+      </div>
+      <div class="modal-foot">
+        <button class="btn ghost" type="button" data-close="exportModal">Cancel</button>
+        <button class="btn primary" id="exportConfirmBtn" type="button">Create export</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- IMPORT DIALOG -->
+  <div id="importModal" class="overlay hidden">
+    <div class="modal small-modal">
+      <div class="modal-head">
+        <div><h2>Import passwords</h2><p>Import a file or paste export text</p></div>
+        <button class="close-btn" type="button" data-close="importModal" aria-label="Close"><svg class="icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </div>
+      <div class="modal-single">
+        <label class="field-label" for="importText">Paste export text</label>
+        <textarea id="importText" class="input export-text" rows="6" placeholder="Paste a decrypted or encrypted .txt export here"></textarea>
+        <label class="field-label import-text-label" for="importFile">Or choose an export file</label>
+        <input id="importFile" class="input" type="file" accept=".txt,.json,text/plain,application/json">
+        <p class="export-info" id="importInfo">Paste readable text or choose a .txt or .json export. Encrypted .txt files need their export password. Text looks like Site -&gt; password with optional indented details.</p>
+        <div id="importPasswordWrap" class="auth-input-wrap hidden">
+          <input id="importPassword" class="input" type="password" placeholder="Export password" aria-label="Export password" autocomplete="current-password">
+          <button class="auth-show-btn" id="importShowBtn" type="button">Show</button>
+        </div>
+        <p class="auth-error hidden" id="importError" role="alert"></p>
+      </div>
+      <div class="modal-foot">
+        <button class="btn ghost" type="button" data-close="importModal">Cancel</button>
+        <button class="btn primary" id="importConfirmBtn" type="button">Import passwords</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MASTER PASSWORD DIALOG -->
+  <div id="securityModal" class="overlay hidden">
+    <div class="modal small-modal">
+      <div class="modal-head">
+        <div><h2 id="securityTitle">Change master password</h2><p id="securityDescription">Verify your current password first</p></div>
+        <button class="close-btn" type="button" data-close="securityModal" aria-label="Close"><svg class="icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </div>
+      <div class="modal-single">
+        <div class="auth-input-wrap" id="currentPasswordField">
+          <input id="currentMasterPassword" class="input" type="password" placeholder="Current master password" aria-label="Current master password" autocomplete="current-password">
+          <button class="auth-show-btn" id="currentMasterShowBtn" type="button">Show</button>
+        </div>
+        <div class="auth-input-wrap" id="newPasswordField">
+          <input id="newMasterPassword" class="input" type="password" placeholder="New master password" aria-label="New master password" autocomplete="new-password">
+          <button class="auth-show-btn" id="newMasterShowBtn" type="button">Show</button>
+        </div>
+        <div class="auth-input-wrap" id="confirmNewPasswordField">
+          <input id="confirmNewMasterPassword" class="input" type="password" placeholder="Confirm new master password" aria-label="Confirm new master password" autocomplete="new-password">
+          <button class="auth-show-btn" id="confirmNewMasterShowBtn" type="button">Show</button>
+        </div>
+        <p class="export-info" id="securityInfo">Your current master password is required to make this change.</p>
+        <p class="auth-error hidden" id="securityError" role="alert"></p>
+      </div>
+      <div class="modal-foot">
+        <button class="btn ghost" type="button" data-close="securityModal">Cancel</button>
+        <button class="btn primary" id="securityConfirmBtn" type="button">Change password</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- LOCKED HOME: shown when the unlock screen is dismissed -->
+<div id="lockedHome" class="locked-home hidden">
+  <div class="locked-home-card">
+    <div class="logo-mark big">.txt</div>
+    <h1 id="lockedHomeTitle">Your vault is locked</h1>
+    <p id="lockedHomeText">Enter your master password to view your passwords.</p>
+    <button class="btn primary" id="lockedHomeUnlockBtn" type="button">Unlock vault</button>
+  </div>
+</div>
+
+<!-- FIRST-RUN SETUP AND UNLOCK SCREEN -->
+<div id="lockScreen" class="lock-screen hidden" role="dialog" aria-modal="true" aria-labelledby="authTitle">
+  <button class="back-btn lock-back" id="lockBackBtn" type="button" aria-label="Back to home">Back</button>
+  <div class="lock-card">
+    <div class="logo-mark big">.txt</div>
+    <h2 id="authTitle">Vault Locked</h2>
+    <p id="authSubtitle">Enter your master password to unlock</p>
+    <div class="auth-input-wrap" id="masterField">
+      <input id="masterInput" type="password" class="input" placeholder="Master password" aria-label="Master password" autocomplete="current-password" onkeydown="if(event.key==='Enter')unlock()">
+      <button class="auth-show-btn" id="masterShowBtn" type="button" aria-label="Show master password">Show</button>
+    </div>
+    <div class="auth-input-wrap hidden" id="confirmField">
+      <input id="confirmInput" type="password" class="input hidden" placeholder="Confirm master password" aria-label="Confirm master password" autocomplete="new-password" onkeydown="if(event.key==='Enter')unlock()">
+      <button class="auth-show-btn" id="confirmShowBtn" type="button" aria-label="Show confirmed master password">Show</button>
+    </div>
+    <label class="no-master-option hidden" id="noMasterOption">
+      <input type="checkbox" id="noMasterCheckbox"> Continue without a master password
+    </label>
+    <p class="no-master-warning hidden" id="noMasterWarning">Without a master password, your entries are stored unencrypted on this device.</p>
+    <p class="auth-error hidden" id="authError" role="alert"></p>
+    <button class="btn primary full" id="authActionBtn" type="button" onclick="unlock()">Unlock</button>
+    <p class="lock-hint" id="authHint">Your passwords are encrypted on this device.</p>
+  </div>
+</div>
+
+<!-- TOAST -->
+<div id="toast" class="toast hidden" role="status">Copied!</div>
+
+<script src="app.js?v=20"></script>
+<script src="features.js?v=11"></script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Original APK used @android:Theme.Material.Light.NoActionBar (0x01030241);
+         we keep that parent and only set the brand blue status bar + white surfaces. -->
+    <style name="Theme.Txt" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#FFFFFF</item>
+        <item name="android:statusBarColor">#2563EB</item>
+        <item name="android:navigationBarColor">#FFFFFF</item>
+        <item name="android:fontFamily">sans</item>
+    </style>
+</resources>
