@@ -3,8 +3,11 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-val signingProps = java.util.Properties()
-signingProps.load(java.io.FileInputStream(rootProject.file("signing/signing.properties")))
+import java.io.FileInputStream
+import java.util.Properties
+
+val signingProps = Properties()
+signingProps.load(FileInputStream(rootProject.file("signing/signing.properties")))
 val releaseStoreFile = rootProject.file(signingProps.getProperty("storeFile"))
 val releaseStorePassword = signingProps.getProperty("storePassword")
 val releaseKeyAlias = signingProps.getProperty("keyAlias")
