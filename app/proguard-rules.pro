@@ -1,3 +1,5 @@
-# BlueVault ProGuard rules
-# org.json ships with Android, no keep rules required.
--keep class com.bluevault.app.** { *; }
+# .txt ProGuard rules (release minify is currently off)
+# Keep the JavaScript bridge interface if minification is enabled later:
+-keepclassmembers class com.immortalmgs.txtvault.MainActivity$VaultBridge {
+    @android.webkit.JavascriptInterface <methods>;
+}

@@ -1,0 +1,1102 @@
+// Sidebar, password management, and portable vault import/export.
+let pendingImport = null;
+let importFileLoad = null;
+let importFileRequest = 0;
+let securityMode = 'change';
+let currentExport = null;
+let sidebarGeneratedPassword = '';
+let sidebarGeneratedReference = '';
+const SIDEBAR_PASSWORD_PRESETS = {
+  weak: { length: 8, substitutions: 0, digits: 0, symbols: 0, capitalize: false },
+  fair: { length: 10, substitutions: 1, digits: 2, symbols: 0, capitalize: true },
+  good: { length: 12, substitutions: 2, digits: 4, symbols: 1, capitalize: true },
+  strong: { length: 16, substitutions: 3, digits: 6, symbols: 2, capitalize: true }
+};
+
+function showFeatureError(id, message) {
+  const element = byId(id);
+  element.textContent = message;
+  element.classList.remove('hidden');
+}
+
+function clearFeatureError(id) {
+  const element = byId(id);
+  element.textContent = '';
+  element.classList.add('hidden');
+}
+
+function openSidebar() {
+  if (!vaultUnlocked) return;
+  byId('sidebar').classList.remove('hidden');
+  byId('sidebarOverlay').classList.remove('hidden');
+  byId('menuBtn').setAttribute('aria-expanded', 'true');
+}
+
+function closeSidebar() {
+  byId('sidebar').classList.add('hidden');
+  byId('sidebarOverlay').classList.add('hidden');
+  byId('menuBtn').setAttribute('aria-expanded', 'false');
+}
+
+function resetSidebarGenerator() {
+  sidebarGeneratedPassword = '';
+  sidebarGeneratedReference = '';
+  byId('sidebarPasswordReference').value = '';
+  byId('sidebarPasswordStrength').value = 'good';
+  byId('sidebarGeneratedPassword').value = '';
+  byId('sidebarGeneratedPasswordWrap').classList.add('hidden');
+  clearFeatureError('sidebarGeneratorError');
+}
+
+function sidebarRandomCharacters(length, characters) {
+  let result = '';
+  if (window.crypto && window.crypto.getRandomValues) {
+    const values = new Uint32Array(length);
+    window.crypto.getRandomValues(values);
+    for (let index = 0; index < length; index++) result += characters[values[index] % characters.length];
+  } else {
+    for (let index = 0; index < length; index++) result += characters[Math.floor(Math.random() * characters.length)];
+  }
+  return result;
+}
+
+function generateReferencePassword(reference, presetName = 'good') {
+  const cleanReference = String(reference || '').trim().replace(/[^A-Za-z0-9]/g, '');
+  if (!cleanReference) throw new Error('Enter a reference with letters or numbers.');
+  const preset = SIDEBAR_PASSWORD_PRESETS[presetName] || SIDEBAR_PASSWORD_PRESETS.good;
+  const suffixLength = preset.digits + preset.symbols;
+  const baseLength = Math.max(1, preset.length - suffixLength);
+  let base = cleanReference;
+  while (base.length < baseLength) base += cleanReference;
+  base = base.slice(0, baseLength);
+  base = preset.capitalize
+    ? base.charAt(0).toUpperCase() + base.slice(1).toLowerCase()
+    : base.toLowerCase();
+
+  const replacements = { a: '@', e: '3', i: '1', o: '0', s: '$' };
+  let remaining = preset.substitutions;
+  base = base.replace(/[a-z]/gi, character => {
+    if (!remaining) return character;
+    const replacement = replacements[character.toLowerCase()];
+    if (!replacement) return character;
+    remaining--;
+    return replacement;
+  });
+
+  // Numeric-only references still get the character variety promised by the preset.
+  if (preset.capitalize) {
+    if (!/[A-Z]/.test(base)) base = sidebarRandomCharacters(1, 'ABCDEFGHJKLMNPQRSTUVWXYZ') + base.slice(1);
+    if (!/[a-z]/.test(base)) base = base.slice(0, -1) + sidebarRandomCharacters(1, 'abcdefghijkmnpqrstuvwxyz');
+  }
+  return base + sidebarRandomCharacters(preset.digits, '23456789') + sidebarRandomCharacters(preset.symbols, '@#$%&*');
+}
+
+function generateSidebarPassword() {
+  clearFeatureError('sidebarGeneratorError');
+  try {
+    const reference = byId('sidebarPasswordReference').value.trim();
+    const password = generateReferencePassword(reference, byId('sidebarPasswordStrength').value);
+    sidebarGeneratedReference = reference;
+    sidebarGeneratedPassword = password;
+    byId('sidebarGeneratedPassword').value = password;
+    byId('sidebarGeneratedPasswordWrap').classList.remove('hidden');
+    showToast('Reference password generated');
+  } catch (error) {
+    sidebarGeneratedPassword = '';
+    sidebarGeneratedReference = '';
+    byId('sidebarGeneratedPasswordWrap').classList.add('hidden');
+    showFeatureError('sidebarGeneratorError', error.message);
+  }
+}
+
+function invalidateSidebarGeneratedPassword() {
+  sidebarGeneratedPassword = '';
+  sidebarGeneratedReference = '';
+  byId('sidebarGeneratedPassword').value = '';
+  byId('sidebarGeneratedPasswordWrap').classList.add('hidden');
+}
+
+function addSidebarPasswordToForm() {
+  if (!vaultUnlocked || !sidebarGeneratedPassword) return;
+  const reference = sidebarGeneratedReference;
+  const password = sidebarGeneratedPassword;
+  closeSidebar();
+  openAdd();
+  byId('fSite').value = reference;
+  byId('fPassword').value = password;
+  updateStrength();
+  setTimeout(() => byId('fAccountLabel').focus(), 60);
+  showToast('Generated password ready to save');
+}
+
+function closeFeatureModal(id) {
+  byId(id).classList.add('hidden');
+}
+
+function makeLocalTextUrl(content) {
+  return 'data:text/plain;charset=utf-8,' + encodeURIComponent(content);
+}
+
+function hasNativeFileBridge() {
+  return Boolean(window.AndroidVault && typeof window.AndroidVault.saveTextFile === 'function');
+}
+
+function resetExportResult() {
+  currentExport = null;
+  byId('exportOutput').value = '';
+  byId('exportOutputLabel').textContent = 'Export text — copy or download';
+  byId('exportCopyHint').textContent = 'The file is created locally on your device — no online storage. If your preview blocks Download, use Copy text and save the pasted text as a .txt file.';
+  byId('exportCopyBtn').disabled = false;
+  byId('exportOutputWrap').classList.add('hidden');
+  const downloadLink = byId('exportDownloadBtn');
+  downloadLink.href = '#';
+  downloadLink.setAttribute('download', 'txt-passwords.txt');
+  downloadLink.setAttribute('aria-disabled', 'true');
+}
+
+function prepareExportDownload(content, filename) {
+  const link = byId('exportDownloadBtn');
+  // Text exports use a local data URL; no binary runtime is required.
+  currentExport.dataUrl = makeLocalTextUrl(content);
+  link.href = currentExport.dataUrl;
+  link.setAttribute('download', filename);
+  link.removeAttribute('aria-disabled');
+}
+
+function resetVaultFeatures() {
+  importFileRequest++;
+  importFileLoad = null;
+  closeSidebar();
+  resetSidebarGenerator();
+  ['exportModal', 'importModal', 'securityModal'].forEach(closeFeatureModal);
+  ['exportPassword', 'importPassword', 'currentMasterPassword', 'newMasterPassword', 'confirmNewMasterPassword'].forEach(id => {
+    byId(id).value = '';
+  });
+  byId('importText').value = '';
+  byId('importFile').value = '';
+  resetExportResult();
+  pendingImport = null;
+  resetFeaturePasswords();
+  ['exportError', 'importError', 'securityError'].forEach(clearFeatureError);
+}
+
+function updateSecurityButtons() {
+  const plain = vaultMode === 'plain';
+  byId('sidebarChangePasswordBtn').textContent = plain ? 'Set master password' : 'Change master password';
+  byId('sidebarRemovePasswordBtn').classList.toggle('hidden', plain);
+}
+
+function resetFeaturePassword(inputId, buttonId) {
+  byId(inputId).type = 'password';
+  byId(buttonId).textContent = 'Show';
+}
+
+function resetFeaturePasswords() {
+  resetFeaturePassword('exportPassword', 'exportShowBtn');
+  resetFeaturePassword('importPassword', 'importShowBtn');
+  resetFeaturePassword('currentMasterPassword', 'currentMasterShowBtn');
+  resetFeaturePassword('newMasterPassword', 'newMasterShowBtn');
+  resetFeaturePassword('confirmNewMasterPassword', 'confirmNewMasterShowBtn');
+}
+
+function openExportModal() {
+  if (!vaultUnlocked) return;
+  closeSidebar();
+  closeFeatureModal('importModal');
+  closeFeatureModal('securityModal');
+  resetExportResult();
+  clearFeatureError('exportError');
+  byId('exportPassword').value = '';
+  resetFeaturePassword('exportPassword', 'exportShowBtn');
+  const decrypted = document.querySelector('input[name="exportType"][value="decrypted"]');
+  decrypted.checked = true;
+  updateExportChoice();
+  byId('exportModal').classList.remove('hidden');
+}
+
+function updateExportChoice() {
+  if (currentExport) resetExportResult();
+  const type = document.querySelector('input[name="exportType"]:checked').value;
+  const encrypted = type === 'encrypted';
+  byId('exportPasswordWrap').classList.toggle('hidden', !encrypted);
+  byId('exportInfo').textContent = encrypted
+    ? 'Encrypted .txt: protected with your export password and only for this app. The readable text inside uses Site -> password with indented details.'
+    : 'Decrypted .txt: Site -> password, with optional indented Account, Email, Username, and Notes lines. Create the export, then Copy text or Download file.';
+}
+
+function openImportModal() {
+  if (!vaultUnlocked) return;
+  importFileRequest++;
+  importFileLoad = null;
+  closeSidebar();
+  closeFeatureModal('exportModal');
+  closeFeatureModal('securityModal');
+  resetExportResult();
+  pendingImport = null;
+  byId('importFile').value = '';
+  byId('importText').value = '';
+  byId('importPassword').value = '';
+  byId('importPasswordWrap').classList.add('hidden');
+  resetFeaturePassword('importPassword', 'importShowBtn');
+  clearFeatureError('importError');
+  byId('importInfo').textContent = 'Choose a readable .txt/.json file or an encrypted .txt. Enter the export password when asked.';
+  byId('importModal').classList.remove('hidden');
+}
+
+function openSecurityModal(mode) {
+  if (!vaultUnlocked) return;
+  closeSidebar();
+  if (mode === 'change' && vaultMode === 'plain') mode = 'set';
+  if (mode === 'remove' && vaultMode !== 'encrypted') return;
+  securityMode = mode;
+  resetFeaturePasswords();
+  ['currentMasterPassword', 'newMasterPassword', 'confirmNewMasterPassword'].forEach(id => { byId(id).value = ''; });
+  clearFeatureError('securityError');
+
+  const set = mode === 'set';
+  const remove = mode === 'remove';
+  byId('securityTitle').textContent = set ? 'Set master password' : (remove ? 'Remove master password' : 'Change master password');
+  byId('securityDescription').textContent = set
+    ? 'Protect this password-free vault with a master password'
+    : (remove ? 'Verify your current password before removing protection' : 'Verify your current password first');
+  byId('currentPasswordField').classList.toggle('hidden', set);
+  byId('newPasswordField').classList.toggle('hidden', remove);
+  byId('confirmNewPasswordField').classList.toggle('hidden', remove);
+  byId('securityInfo').textContent = remove
+    ? 'Warning: removing the master password stores your entries unencrypted on this device.'
+    : (set ? 'Choose a new master password for this vault.' : 'Your current master password is required to make this change.');
+  byId('securityConfirmBtn').textContent = set ? 'Set password' : (remove ? 'Remove password' : 'Change password');
+  byId('securityModal').classList.remove('hidden');
+}
+
+function quoteExportValue(value) {
+  return JSON.stringify(String(value ?? ''));
+}
+
+function formatExportPassword(value) {
+  const password = String(value ?? '');
+  // Keep the usual line format literal ("-> password"), quoting only when
+  // whitespace, a newline, or a leading quote would make it ambiguous.
+  return /[\r\n]/.test(password) || /^\s|\s$/.test(password) || password.startsWith('"')
+    ? quoteExportValue(password)
+    : password;
+}
+
+// Friendly plain-text exports look like a notebook: Site -> password,
+// followed by optional indented Account, URL, Email, Username, or Notes lines.
+function formatFriendlyText(value) {
+  return String(value ?? '').replace(/[\r\n]+/g, ' ');
+}
+
+function formatFriendlyValue(value) {
+  const text = String(value ?? '');
+  return /[\r\n]/.test(text) || /^\s|\s$/.test(text) || text.startsWith('"')
+    ? quoteExportValue(text)
+    : text;
+}
+
+function formatFriendlyName(value) {
+  const text = String(value ?? '');
+  if (!text) return 'Untitled';
+  // Quote the whole site when its contents would otherwise be ambiguous.
+  // In particular, quotes must not be allowed to hide the -> delimiter.
+  return /[\r\n"]/.test(text) || /^\s|\s$/.test(text) || text.includes(' -> ')
+    ? quoteExportValue(text)
+    : text;
+}
+
+function buildTextExport(items) {
+  return items.map(entry => {
+    const lines = [`${formatFriendlyName(entry.site)} -> ${formatExportPassword(entry.password)}`];
+    if (entry.accountLabel) lines.push(`  Account: ${formatFriendlyValue(entry.accountLabel)}`);
+    if (entry.url) lines.push(`  URL: ${formatFriendlyValue(entry.url)}`);
+    entry.fields.forEach(field => {
+      const label = formatFriendlyText(field.label || 'Field').replace(/:/g, ' ');
+      lines.push(`  ${label}: ${formatFriendlyValue(field.value)}`);
+    });
+    if (entry.notes) lines.push(`  Notes: ${formatFriendlyValue(entry.notes)}`);
+    return lines.join('\n');
+  }).join('\n');
+}
+
+function readQuotedToken(line, start) {
+  let cursor = start;
+  while (cursor < line.length && /\s/.test(line[cursor])) cursor++;
+  if (line[cursor] !== '"') throw new Error('Expected a quoted value');
+  const startQuote = cursor;
+  cursor++;
+  while (cursor < line.length) {
+    if (line[cursor] === '\\') {
+      cursor += 2;
+      continue;
+    }
+    if (line[cursor] === '"') {
+      const raw = line.slice(startQuote, cursor + 1);
+      return { value: JSON.parse(raw), next: cursor + 1, quoted: true };
+    }
+    cursor++;
+  }
+  throw new Error('Unclosed quoted value');
+}
+
+function readToken(line, start) {
+  let cursor = start;
+  while (cursor < line.length && /\s/.test(line[cursor])) cursor++;
+  if (cursor >= line.length) throw new Error('Missing value');
+  if (line[cursor] === '"') return readQuotedToken(line, cursor);
+  const startValue = cursor;
+  while (cursor < line.length && !/\s/.test(line[cursor])) cursor++;
+  return { value: line.slice(startValue, cursor), next: cursor, quoted: false };
+}
+
+function findArrowOutsideQuotes(line) {
+  let quoted = false;
+  let escaped = false;
+  for (let index = 0; index < line.length - 1; index++) {
+    const character = line[index];
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+    if (quoted && character === '\\') {
+      escaped = true;
+      continue;
+    }
+    if (character === '"') {
+      quoted = !quoted;
+      continue;
+    }
+    if (!quoted && character === '-' && line[index + 1] === '>') {
+      return index;
+    }
+  }
+  // Older exports could contain an unmatched literal quote in an unquoted
+  // site name. If no quoted delimiter was found, retry the first arrow for
+  // those legacy lines; properly quoted lines never reach this fallback.
+  const firstCharacter = line.search(/\S/);
+  if (firstCharacter >= 0 && line[firstCharacter] !== '"') return line.indexOf('->');
+  return -1;
+}
+
+function parseTextValue(text) {
+  const value = text.trim();
+  if (!value) return '';
+  if (value.startsWith('"')) {
+    const token = readQuotedToken(value, 0);
+    if (value.slice(token.next).trim()) throw new Error('Unexpected text after quoted value');
+    return token.value;
+  }
+  return value;
+}
+
+function parsePrefixTokens(prefix) {
+  const tokens = [];
+  let cursor = 0;
+  while (cursor < prefix.length) {
+    while (cursor < prefix.length && /\s/.test(prefix[cursor])) cursor++;
+    if (cursor >= prefix.length) break;
+    const token = readToken(prefix, cursor);
+    tokens.push(token);
+    cursor = token.next;
+  }
+  return tokens;
+}
+
+function applyTextDetail(entry, label, value) {
+  const normalizedLabel = label.toLowerCase().replace(/[_-]/g, ' ').trim();
+  if (['account', 'account label', 'accountlabel', 'accounttype', 'account type', 'category'].includes(normalizedLabel)) {
+    entry.accountLabel = value;
+  } else if (normalizedLabel === 'url') {
+    entry.url = value;
+  } else if (normalizedLabel === 'notes' || normalizedLabel === 'note') {
+    entry.notes = value;
+  } else {
+    entry.fields.push({ label, value });
+  }
+}
+
+function isKnownTextDetailLabel(label) {
+  const normalized = label.toLowerCase().replace(/[_-]/g, ' ').trim();
+  return ['account', 'account label', 'accountlabel', 'accounttype', 'account type', 'category', 'url', 'notes', 'note', 'email', 'username', 'phone', 'phone number'].includes(normalized);
+}
+
+function makeTextEntry(site, password) {
+  return { site, accountLabel: '', url: '', password, fields: [], notes: '', updated: Date.now() };
+}
+
+function normalizeJsonEntries(data) {
+  if (Array.isArray(data)) return normalizeEntries(data);
+  if (!data || typeof data !== 'object') return null;
+  for (const key of ['entries', 'passwords', 'items']) {
+    if (Array.isArray(data[key])) return normalizeEntries(data[key]);
+  }
+  // Some older/other exporters write one object instead of an array.
+  if (['site', 'password', 'accountLabel', 'url'].some(key => typeof data[key] === 'string')) {
+    return normalizeEntries([data]);
+  }
+  return null;
+}
+
+function parseFriendlySite(prefix) {
+  const value = prefix.trim();
+  if (value.startsWith('"')) {
+    try {
+      return parseTextValue(value) || 'Untitled';
+    } catch (error) {
+      // An unmatched quote can be literal text in an older export.
+      return value;
+    }
+  }
+  // Do not tokenize and rejoin an ordinary site: that would discard quotes
+  // and normalize meaningful whitespace.
+  return value || 'Untitled';
+}
+
+function parseTextExport(text) {
+  const trimmed = text.trim();
+  if (!trimmed) return [];
+  if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      const jsonEntries = normalizeJsonEntries(parsed);
+      if (jsonEntries) return jsonEntries;
+    } catch (error) {
+      // A plain-text site name can also begin with a bracket or brace.
+    }
+  }
+
+  const imported = [];
+  const skippedLines = [];
+  let currentEntry = null;
+  const lines = text.split(/\r?\n/);
+
+  for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
+    const rawLine = lines[lineIndex];
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    const indented = /^\s/.test(rawLine);
+    const arrowIndex = findArrowOutsideQuotes(line);
+    const colonIndex = line.indexOf(':');
+    const labelBeforeColon = colonIndex > 0 ? line.slice(0, colonIndex).trim() : '';
+
+    try {
+      const isContinuation = currentEntry && colonIndex > 0 &&
+        (arrowIndex < 0 || colonIndex < arrowIndex) &&
+        (indented || isKnownTextDetailLabel(labelBeforeColon));
+
+      if (isContinuation) {
+        const value = parseTextValue(line.slice(colonIndex + 1));
+        applyTextDetail(currentEntry, labelBeforeColon, value);
+        continue;
+      }
+
+      if (arrowIndex < 0) {
+        // Also accept notebook-style "Site: password" lines. Unindented
+        // unknown labels are entries, not details from the previous entry.
+        if (colonIndex > 0) {
+          const site = line.slice(0, colonIndex).trim();
+          const password = parseTextValue(line.slice(colonIndex + 1));
+          if (site && password) {
+            currentEntry = makeTextEntry(site, password);
+            imported.push(currentEntry);
+          } else {
+            skippedLines.push(lineIndex + 1);
+          }
+        } else {
+          skippedLines.push(lineIndex + 1);
+        }
+        continue;
+      }
+
+      const prefix = line.slice(0, arrowIndex).trim();
+      const password = parseTextValue(line.slice(arrowIndex + 2));
+      let tokens;
+      try {
+        tokens = parsePrefixTokens(prefix);
+      } catch (error) {
+        if (prefix.includes('=')) throw error;
+        // Preserve a literal unmatched quote in an older friendly site name.
+        tokens = [{ value: prefix, quoted: false }];
+      }
+      if (!tokens.length) {
+        skippedLines.push(lineIndex + 1);
+        continue;
+      }
+      const entry = makeTextEntry('', password);
+      const hasLegacyLabels = tokens.length > 1 && tokens.slice(1).some(token => token.value.includes('='));
+
+      if (hasLegacyLabels) {
+        // Backwards compatibility with "Site" "Email=value" -> "password".
+        entry.site = tokens[0].value;
+        const labels = tokens.slice(1);
+        const labelValues = [];
+        for (let index = 0; index < labels.length; index++) {
+          let token = labels[index];
+          if (!token.quoted && token.value.includes('=')) {
+            const parts = [token.value];
+            while (index + 1 < labels.length && !labels[index + 1].quoted && !labels[index + 1].value.includes('=')) {
+              parts.push(labels[++index].value);
+            }
+            token = { ...token, value: parts.join(' ') };
+          }
+          labelValues.push(token.value);
+        }
+        labelValues.forEach(token => {
+          const separator = token.indexOf('=');
+          if (separator < 1) return;
+          applyTextDetail(entry, token.slice(0, separator), token.slice(separator + 1));
+        });
+      } else {
+        // Friendly format: preserve the site verbatim unless it was quoted.
+        entry.site = parseFriendlySite(prefix);
+      }
+      if (!entry.site) {
+        skippedLines.push(lineIndex + 1);
+        continue;
+      }
+      imported.push(entry);
+      currentEntry = entry;
+    } catch (error) {
+      // One malformed line should not discard other valid passwords.
+      skippedLines.push(lineIndex + 1);
+    }
+  }
+
+  const result = normalizeEntries(imported);
+  result.skippedLines = skippedLines;
+  return result;
+}
+
+function parseImportPayload(text) {
+  const trimmed = String(text || '').replace(/^\uFEFF/, '').trim();
+  try {
+    const data = JSON.parse(trimmed);
+    if (data && data.format === '.txt-encrypted') return { encrypted: true, record: data };
+    const jsonEntries = normalizeJsonEntries(data);
+    if (jsonEntries) return { encrypted: false, entries: jsonEntries };
+  } catch (error) {
+    // Plain text exports are parsed line by line below.
+  }
+  return { encrypted: false, text };
+}
+
+async function decryptExportText(record, password) {
+  if (!record.salt || !record.iv || !record.ciphertext || !record.iterations) throw new Error('Invalid encrypted export');
+  const key = await deriveVaultKey(password, base64ToBytes(record.salt), record.iterations);
+  const decrypted = await window.crypto.subtle.decrypt(
+    { name: 'AES-GCM', iv: base64ToBytes(record.iv) },
+    key,
+    base64ToBytes(record.ciphertext)
+  );
+  const payload = JSON.parse(textDecoder.decode(decrypted));
+  if (typeof payload.text !== 'string') throw new Error('Invalid export payload');
+  return payload.text;
+}
+
+function downloadExport(content, filename) {
+  const link = document.createElement('a');
+  link.href = makeLocalTextUrl(content);
+  link.setAttribute('download', filename);
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+}
+
+async function exportVault() {
+  if (!vaultUnlocked) return;
+  clearFeatureError('exportError');
+  const selectedType = document.querySelector('input[name="exportType"]:checked');
+  if (!selectedType) return;
+  const type = selectedType.value;
+  const encrypted = type === 'encrypted';
+  const password = byId('exportPassword').value;
+  if (encrypted && password.length < 8) {
+    showFeatureError('exportError', 'Use at least 8 characters for the export password.');
+    return;
+  }
+  const button = byId('exportConfirmBtn');
+  button.disabled = true;
+  try {
+    const text = buildTextExport(entries);
+    let content = text;
+    let filename = 'txt-passwords.txt';
+    if (encrypted) {
+      if (!cryptoAvailable()) throw new Error('Encryption unavailable');
+      const salt = window.crypto.getRandomValues(new Uint8Array(16));
+      const key = await deriveVaultKey(password, salt, PBKDF2_ITERATIONS);
+      const encryptedPayload = await encryptEntries({ text }, key);
+      content = JSON.stringify({
+        format: '.txt-encrypted',
+        version: 1,
+        salt: bytesToBase64(salt),
+        iterations: PBKDF2_ITERATIONS,
+        ...encryptedPayload
+      });
+      filename = 'txt-passwords-encrypted.txt';
+    }
+    currentExport = { content, filename, dataUrl: null };
+    prepareExportDownload(content, filename);
+    byId('exportOutputLabel').textContent = 'Export text — copy or download';
+    byId('exportCopyHint').textContent = 'The file is created locally on your device — no online storage. If your preview blocks Download, use Copy text and save the pasted text as a .txt file.';
+    byId('exportCopyBtn').disabled = false;
+    byId('exportOutput').value = content;
+    byId('exportOutputWrap').classList.remove('hidden');
+    if (hasNativeFileBridge()) {
+      // Android's Download file button opens the local Save File picker.
+      showToast('Export ready — tap Download file to save it locally');
+    } else {
+      try {
+        downloadExport(content, filename);
+      } catch (downloadError) {
+        // The visible text remains available when a preview blocks downloads.
+      }
+      showToast('Export ready — download it or copy the text');
+    }
+  } catch (error) {
+    showFeatureError('exportError', 'Could not create the export. Please try again.');
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function selectExportText(showMessage = true) {
+  if (!currentExport) return;
+  const output = byId('exportOutput');
+  output.focus();
+  output.select();
+  try {
+    output.setSelectionRange(0, output.value.length);
+  } catch (error) {
+    // select() above is sufficient in browsers without setSelectionRange.
+  }
+  if (showMessage) showToast('Text selected — use your device Copy option');
+}
+
+async function copyExportText() {
+  if (!currentExport) return;
+  const output = byId('exportOutput');
+  output.focus();
+  output.select();
+  let copied = false;
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(currentExport.content);
+      copied = true;
+    }
+  } catch (error) {
+    // Try the selection-based fallback below.
+  }
+  if (!copied) {
+    try {
+      copied = !!(document.execCommand && document.execCommand('copy'));
+    } catch (error) {
+      copied = false;
+    }
+  }
+  if (copied) {
+    showToast('Export text copied');
+  } else {
+    selectExportText(false);
+    showToast('Text selected — tap Copy in your device menu');
+  }
+}
+
+async function downloadCurrentExport(event) {
+  if (!currentExport) {
+    if (event) event.preventDefault();
+    showToast('Create an export first, or copy the text instead');
+    return;
+  }
+
+  if (hasNativeFileBridge()) {
+    if (event) event.preventDefault();
+    try {
+      window.AndroidVault.saveTextFile(currentExport.filename, currentExport.content);
+    } catch (error) {
+      showToast('File picker unavailable — use Copy text');
+    }
+    return;
+  }
+
+  const downloadLink = byId('exportDownloadBtn');
+  const supportsDownload = typeof downloadLink.download === 'string' && downloadLink.hasAttribute('download');
+  const inPreview = window.self !== window.top;
+  const onAndroid = /Android/i.test(navigator.userAgent || '');
+  const hasSavePicker = typeof window.showSaveFilePicker === 'function';
+  if (supportsDownload && currentExport.dataUrl && !inPreview && !hasSavePicker) {
+    // Let a normal browser handle the local data URL directly.
+    showToast('Download requested — if blocked, use Copy text');
+    return;
+  }
+
+  let fallbackDownloadNeeded = !supportsDownload;
+  if (hasSavePicker) {
+    if (event) event.preventDefault();
+    fallbackDownloadNeeded = true;
+    try {
+      const handle = await window.showSaveFilePicker({ suggestedName: currentExport.filename });
+      const writable = await handle.createWritable();
+      await writable.write(currentExport.content);
+      await writable.close();
+      showToast('File saved locally');
+      return;
+    } catch (error) {
+      if (error && error.name === 'AbortError') return;
+    }
+  }
+
+  if ((inPreview || onAndroid) && typeof navigator.share === 'function') {
+    if (event) event.preventDefault();
+    fallbackDownloadNeeded = true;
+    try {
+      const file = new File([currentExport.content], currentExport.filename, {
+        type: 'text/plain;charset=utf-8'
+      });
+      const canShare = !navigator.canShare || navigator.canShare({ files: [file] });
+      if (canShare) {
+        await navigator.share({ files: [file], title: currentExport.filename });
+        showToast('Share sheet opened — choose Save to Files or a text editor');
+        return;
+      }
+    } catch (error) {
+      if (error && error.name === 'AbortError') return;
+    }
+  }
+
+  if (fallbackDownloadNeeded) {
+    try {
+      downloadExport(currentExport.content, currentExport.filename);
+    } catch (error) {
+      // Copy text remains available below.
+    }
+  }
+  if (!currentExport.dataUrl && !fallbackDownloadNeeded) {
+    if (event) event.preventDefault();
+    showToast('Copy text and paste into a text editor instead');
+    return;
+  }
+  showToast('Download requested — if blocked, use Copy text');
+}
+
+function readFileWithReader(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(reader.error || new Error('File read failed'));
+    reader.readAsText(file);
+  });
+}
+
+async function readFileText(file) {
+  if (!file) throw new Error('No file selected');
+  if (typeof file.text === 'function') {
+    try {
+      const text = await file.text();
+      if (text) return String(text);
+    } catch (error) {
+      // Some Android WebViews expose File.text() but reject content:// files.
+      // FileReader below handles those files as well as older browsers.
+    }
+  }
+  return readFileWithReader(file);
+}
+
+function loadImportFile(file) {
+  if (importFileLoad && importFileLoad.file === file) return importFileLoad.promise;
+  const promise = readFileText(file).then(text => ({
+    kind: 'text',
+    file,
+    text: String(text || '').replace(/^\uFEFF/, '')
+  }));
+  importFileLoad = { file, promise };
+  const clear = () => {
+    if (importFileLoad && importFileLoad.promise === promise) importFileLoad = null;
+  };
+  promise.then(clear, clear);
+  return promise;
+}
+
+function updateImportSource(text = byId('importText').value, showErrors = false) {
+  clearFeatureError('importError');
+  const source = String(text || '');
+  if (!source.trim()) {
+    pendingImport = null;
+    byId('importPasswordWrap').classList.add('hidden');
+    byId('importInfo').textContent = 'Paste export text or choose a .txt or .json file. Text accepts Site -> password or Site: password, with optional indented details.';
+    return;
+  }
+  try {
+    const payload = parseImportPayload(source);
+    pendingImport = { kind: 'text', rawText: source, payload };
+    byId('importPasswordWrap').classList.toggle('hidden', !payload.encrypted);
+    byId('importInfo').textContent = payload.encrypted
+      ? 'Encrypted .txt loaded. Enter its export password, then tap Import passwords.'
+      : 'Readable text loaded. Tap Import passwords to add the entries to your vault.';
+  } catch (error) {
+    pendingImport = null;
+    byId('importPasswordWrap').classList.add('hidden');
+    if (showErrors) showFeatureError('importError', 'Could not read that export text.');
+  }
+}
+
+async function handleImportFile() {
+  if (!vaultUnlocked) return;
+  clearFeatureError('importError');
+  const file = byId('importFile').files[0];
+  if (!file) return;
+  const request = ++importFileRequest;
+  pendingImport = null;
+  byId('importText').value = '';
+  byId('importPassword').value = '';
+  byId('importPasswordWrap').classList.add('hidden');
+  try {
+    const loaded = await loadImportFile(file);
+    if (request !== importFileRequest) return;
+    byId('importText').value = loaded.text;
+    updateImportSource(loaded.text, true);
+    if (pendingImport) {
+      pendingImport.kind = 'text';
+      pendingImport.file = file;
+    }
+  } catch (error) {
+    if (request !== importFileRequest) return;
+    pendingImport = null;
+    showFeatureError('importError', 'Could not read that file. You can also paste its text below.');
+  }
+}
+
+async function importVault() {
+  if (!vaultUnlocked) return;
+  clearFeatureError('importError');
+  const button = byId('importConfirmBtn');
+  const selectedFile = byId('importFile').files && byId('importFile').files[0];
+  let source = byId('importText').value;
+  const request = importFileRequest;
+
+  try {
+    if (selectedFile) {
+      // A selected file is authoritative. Manual textarea edits clear the
+      // file input, so they cannot be overwritten by this path.
+      let loaded;
+      try {
+        loaded = pendingImport && pendingImport.file === selectedFile
+          ? pendingImport
+          : await loadImportFile(selectedFile);
+      } catch (error) {
+        if (request === importFileRequest) showFeatureError('importError', 'Could not read the selected file. Choose it again or paste its text.');
+        return;
+      }
+      if (request !== importFileRequest) return;
+      source = loaded.text || loaded.rawText || '';
+      byId('importText').value = source;
+      updateImportSource(source, true);
+      if (pendingImport) {
+        pendingImport.kind = 'text';
+        pendingImport.file = selectedFile;
+      }
+    } else if (!source.trim() && pendingImport && pendingImport.rawText) {
+      source = pendingImport.rawText;
+    }
+
+    if (!source.trim()) {
+      showFeatureError('importError', selectedFile
+        ? 'The selected file is empty. Choose a non-empty export or paste export text.'
+        : 'Choose an export file or paste export text first.');
+      return;
+    }
+
+    button.disabled = true;
+    const payload = parseImportPayload(source);
+    pendingImport = { kind: 'text', rawText: source, payload };
+    if (selectedFile) pendingImport.file = selectedFile;
+    byId('importPasswordWrap').classList.toggle('hidden', !payload.encrypted);
+
+    let imported;
+    if (payload.encrypted) {
+      const password = byId('importPassword').value;
+      if (!password) {
+        showFeatureError('importError', 'Enter the export password.');
+        return;
+      }
+      if (!cryptoAvailable()) throw new Error('Decryption unavailable');
+      const text = await decryptExportText(payload.record, password);
+      if (request !== importFileRequest) return;
+      imported = parseTextExport(text);
+    } else if (payload.entries) {
+      imported = payload.entries;
+    } else {
+      imported = parseTextExport(payload.text);
+    }
+
+    if (request !== importFileRequest) return;
+    const skippedCount = imported.skippedLines ? imported.skippedLines.length : 0;
+    if (!imported.length) {
+      showFeatureError('importError', `No passwords were found in that file or text.${skippedCount ? ` ${skippedCount} line${skippedCount === 1 ? '' : 's'} could not be read.` : ''} Use Site -> password or Site: password.`);
+      return;
+    }
+    const previousEntries = entries;
+    const newEntries = imported.map(entry => ({ ...entry, id: `${Date.now()}-${Math.random()}` }));
+    entries = [...newEntries, ...entries];
+    try {
+      await save();
+    } catch (error) {
+      entries = previousEntries;
+      throw error;
+    }
+    closeFeatureModal('importModal');
+    pendingImport = null;
+    byId('importText').value = '';
+    byId('importFile').value = '';
+    byId('importPassword').value = '';
+    byId('importPasswordWrap').classList.add('hidden');
+    byId('searchInput').value = '';
+    render();
+    showToast(`Imported ${newEntries.length} password${newEntries.length === 1 ? '' : 's'}${skippedCount ? `; ${skippedCount} unreadable line${skippedCount === 1 ? '' : 's'} skipped` : ''}`);
+  } catch (error) {
+    if (request !== importFileRequest) return;
+    showFeatureError('importError', 'Could not import this export. Check the text and export password.');
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function writeEncryptedRecord(items, password) {
+  const salt = window.crypto.getRandomValues(new Uint8Array(16));
+  const key = await deriveVaultKey(password, salt, PBKDF2_ITERATIONS);
+  const encrypted = await encryptEntries(items, key);
+  const record = {
+    version: VAULT_VERSION,
+    mode: 'encrypted',
+    salt: bytesToBase64(salt),
+    iterations: PBKDF2_ITERATIONS,
+    ...encrypted
+  };
+  localStorage.setItem(VAULT_STORAGE_KEY, JSON.stringify(record));
+  localStorage.removeItem(LEGACY_STORAGE_KEY);
+  return { key, salt };
+}
+
+async function confirmSecurityChange() {
+  if (!vaultUnlocked) return;
+  const mode = securityMode;
+  clearFeatureError('securityError');
+  const current = byId('currentMasterPassword').value;
+  const next = byId('newMasterPassword').value;
+  const confirmation = byId('confirmNewMasterPassword').value;
+  if (mode !== 'set' && !current) {
+    showFeatureError('securityError', 'Enter your current master password.');
+    return;
+  }
+  if (mode !== 'remove') {
+    if (next.length < 8) {
+      showFeatureError('securityError', 'Use at least 8 characters for the new master password.');
+      return;
+    }
+    if (next !== confirmation) {
+      showFeatureError('securityError', 'The new master passwords do not match.');
+      return;
+    }
+  }
+  const button = byId('securityConfirmBtn');
+  button.disabled = true;
+  try {
+    let verifiedEntries = entries;
+    if (mode !== 'set') {
+      const unlocked = await decryptVault(current);
+      verifiedEntries = unlocked.entries;
+    }
+    if (mode === 'remove') {
+      localStorage.setItem(VAULT_STORAGE_KEY, JSON.stringify({
+        version: VAULT_VERSION,
+        mode: 'plain',
+        entries: verifiedEntries
+      }));
+      entries = verifiedEntries;
+      vaultMode = 'plain';
+      vaultKey = null;
+      vaultSalt = null;
+      vaultUnlocked = true;
+      localStorage.removeItem(SESSION_INVALID_KEY);
+      clearSession();
+      closeFeatureModal('securityModal');
+      showApp();
+      saveSession(null);
+      showToast('Master password removed — entries are now unencrypted');
+    } else {
+      const { key, salt } = await writeEncryptedRecord(verifiedEntries, next);
+      entries = verifiedEntries;
+      vaultMode = 'encrypted';
+      vaultKey = key;
+      vaultSalt = salt;
+      vaultIterations = PBKDF2_ITERATIONS;
+      vaultUnlocked = true;
+      localStorage.removeItem(SESSION_INVALID_KEY);
+      clearSession();
+      saveSession(null);
+      closeFeatureModal('securityModal');
+      showApp();
+      showToast(mode === 'set' ? 'Master password set' : 'Master password changed');
+    }
+    updateSecurityButtons();
+  } catch (error) {
+    showFeatureError('securityError', mode === 'set'
+      ? 'Could not set the master password. Please try again.'
+      : 'Incorrect current master password or could not update the vault.');
+  } finally {
+    button.disabled = false;
+  }
+}
+
+// SIDEBAR AND DIALOG EVENTS
+byId('menuBtn').addEventListener('click', openSidebar);
+byId('closeSidebarBtn').addEventListener('click', closeSidebar);
+byId('sidebarOverlay').addEventListener('click', closeSidebar);
+byId('sidebarImportBtn').addEventListener('click', openImportModal);
+byId('sidebarExportBtn').addEventListener('click', openExportModal);
+byId('sidebarChangePasswordBtn').addEventListener('click', () => openSecurityModal('change'));
+byId('sidebarRemovePasswordBtn').addEventListener('click', () => openSecurityModal('remove'));
+byId('sidebarGeneratePasswordBtn').addEventListener('click', generateSidebarPassword);
+byId('sidebarCopyPasswordBtn').addEventListener('click', () => copyText(sidebarGeneratedPassword));
+byId('sidebarAddPasswordBtn').addEventListener('click', addSidebarPasswordToForm);
+byId('sidebarPasswordReference').addEventListener('input', invalidateSidebarGeneratedPassword);
+byId('sidebarPasswordStrength').addEventListener('change', invalidateSidebarGeneratedPassword);
+document.querySelectorAll('[data-close]').forEach(button => {
+  button.addEventListener('click', () => closeFeatureModal(button.dataset.close));
+});
+['exportModal', 'importModal', 'securityModal'].forEach(id => {
+  byId(id).addEventListener('click', event => {
+    if (event.target.id === id) closeFeatureModal(id);
+  });
+});
+document.querySelectorAll('input[name="exportType"]').forEach(input => input.addEventListener('change', updateExportChoice));
+byId('exportConfirmBtn').addEventListener('click', exportVault);
+byId('exportCopyBtn').addEventListener('click', copyExportText);
+byId('exportDownloadBtn').addEventListener('click', downloadCurrentExport);
+byId('importFile').addEventListener('change', handleImportFile);
+byId('importText').addEventListener('input', () => {
+  // Pasting or editing text explicitly chooses text over a previously
+  // selected file.
+  importFileRequest++;
+  importFileLoad = null;
+  pendingImport = null;
+  byId('importFile').value = '';
+  updateImportSource();
+});
+byId('importConfirmBtn').addEventListener('click', importVault);
+byId('securityConfirmBtn').addEventListener('click', confirmSecurityChange);
+byId('noMasterCheckbox').addEventListener('change', updateNoMasterChoice);
+
+bindAuthShowButton('exportShowBtn', 'exportPassword');
+bindAuthShowButton('importShowBtn', 'importPassword');
+bindAuthShowButton('currentMasterShowBtn', 'currentMasterPassword');
+bindAuthShowButton('newMasterShowBtn', 'newMasterPassword');
+bindAuthShowButton('confirmNewMasterShowBtn', 'confirmNewMasterPassword');
+
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape') {
+    closeSidebar();
+    ['exportModal', 'importModal', 'securityModal'].forEach(closeFeatureModal);
+  }
+});
+
+updateSecurityButtons();

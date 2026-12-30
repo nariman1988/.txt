@@ -1,75 +1,110 @@
-# BlueVault — Android Password Organizer
+# .txt — Android Password Vault
 
-A minimal, modern password manager for Android, designed **completely in white and blue**.
-Built with **Kotlin + Jetpack Compose (Material 3)**.
+A minimal, modern password organizer for Android, designed **completely in white and blue**
+(primary `#2563EB`). The vault UI and logic run in a hardened WebView over
+locally-served assets; the native side is a small Kotlin shell.
 
-Everything lives **on the device** — no account, no cloud, no network permission, no tracking.
+**Everything stays on the device** — no account, no cloud sync, no tracking
+(the only network permission is for loading web fonts; the vault itself never leaves the phone).
+
+## Recovered from the shipped APK
+
+This project was reconstructed from `app-debug (10).apk` (v1.2.2, versionCode 27,
+`com.immortalmgs.txtvault`):
+
+| APK part | Recovered to |
+|---|---|
+| `assets/www/index.html`, `app.js`, `features.js`, `styles.css` | `app/src/main/assets/www/` (verbatim) |
+| `classes3.dex` → `MainActivity` + `VaultBridge` | `app/src/main/java/com/immortalmgs/txtvault/MainActivity.kt` (rewritten in Kotlin, same behavior) |
+| Binary `AndroidManifest.xml` | `app/src/main/AndroidManifest.xml` (decoded) |
+| `res/mipmap-*/ic_launcher.png` | `app/src/main/res/mipmap-*/ic_launcher.png` |
+| DEX dump of the original shell | `decompiled/MainActivity-decompiled.java.txt`, `decompiled/analysis.txt` |
+
+An earlier Jetpack Compose experiment ("BlueVault") is preserved, unbuilt, in
+`legacy-bluevault-compose/` for reference.
+
+## How it works
+
+```
+┌──────────────────────────── Android (Kotlin shell) ────────────────────────────┐
+│  MainActivity (single Activity)                                                │
+│   • WebViewAssetLoader serves assets/www at                                    │
+│     https://appassets.androidplatform.net/assets/www/index.html                │
+│   • WebSettings: JS + DOM storage on, file access off                          │
+│   • JS bridge "AndroidVault" -> saveTextFile() via SAF file picker             │
+│   • onShowFileChooser -> vault import;  back -> JS handleAndroidBack()         │
+│   • onPause/onResume -> JS handlePageHide()/handlePageShow() (auto-lock)       │
+└────────────────────────────────────────────────────────────────────────────────┘
+                                     │
+┌──────────────────────────── Web vault (assets/www) ────────────────────────────┐
+│  index.html · app.js · features.js · styles.css                                │
+│   • PBKDF2-SHA256 (250k iterations) -> AES-256-GCM (WebCrypto)                 │
+│   • Encrypted vault in localStorage; session key in IndexedDB                  │
+│   • Idle auto-lock (5 min), sidebar, generator presets, import/export          │
+└────────────────────────────────────────────────────────────────────────────────┘
+```
+
+### Bridge API (web → native)
+
+| JS call | Native behavior |
+|---|---|
+| `window.AndroidVault.saveTextFile(filename, content)` | Opens SAF `ACTION_CREATE_DOCUMENT` (`text/plain`), writes the export file |
+| file input change (import) | `WebChromeClient.onShowFileChooser` → system picker → returns `Uri[]` to the page |
+| Android back button | Delegated to JS `handleAndroidBack()`; falls back to finishing the activity |
 
 ## Features
 
-- **Master-password vault** — create your vault once, unlock with your master password
-- **AES-256-GCM encryption** — key derived with PBKDF2-HMAC-SHA256 (210,000 iterations, per-vault salt)
-- **Organize entries** — title, username, password, website, notes, categories
-  (Web, App, Finance, Social, Work, Shopping, Other), favorites, search & filters
-- **Vault health** — spots weak and reused passwords at a glance
-- **Password generator** — length, uppercase/lowercase/numbers/symbols, strength meter,
-  usable standalone or straight into a new entry
-- **Copy & auto-clear** — copy credentials, clipboard wipes itself after a timeout
-- **Biometric quick unlock** — optional fingerprint/face unlock (key stored in Android Keystore)
-- **Auto-lock** — lock after 1/5/15/30 minutes of inactivity (or on demand)
-- **Encrypted backups** — export/import `bluevault-backup.enc` (same AES-256 encryption)
-- **Change master password**, erase vault, open saved websites from an entry
+- Encrypted vault with master password (PBKDF2-HMAC-SHA256, 250,000 iterations, AES-256-GCM)
+- Add/edit/delete/reorder password entries, visibility toggles, detail view
+- Password generator with strength presets (weak → strong) in the sidebar
+- Portable **export/import** of the (encrypted) vault
+- Security settings: change master password, session handling
+- Auto-lock on page hide / idle timeout, with session restore on return
+- Light/dark theme, white & blue design throughout
 
-## Download the APK
+## Build
 
-Every push to the `arena/**` branch (or a manual run) builds a debug APK via
-GitHub Actions — see the **Build Android APK** workflow. Download the
-`bluevault-apk` artifact to get `BlueVault-debug.apk`, copy it to your phone and install
-(it's debug-signed, meant for testing/sideloading).
-
-## Build it yourself
-
-Requirements: Android Studio (Koala or newer) **or** JDK 17 + Android SDK 35 + Gradle 8.9.
+Requirements: JDK 17 + Android SDK 35. No Google Fonts needed at build time
+(they load from the network at runtime, with system-font fallback offline).
 
 ```bash
-# generate the wrapper if needed
-gradle wrapper --gradle-version 8.9
-
-./gradlew assembleDebug
-# APK: app/build/outputs/apk/debug/app-debug.apk
-
-./gradlew assembleRelease   # release build
+gradle wrapper --gradle-version 8.9   # once, if the wrapper is missing
+./gradlew assembleDebug               # APK: app/build/outputs/apk/debug/app-debug.apk
+./gradlew assembleRelease
 ```
 
-Or open the project folder in Android Studio and press **Run**.
+Or open the folder in Android Studio and press **Run**.
+
+CI: pushing to `arena/**` (or running the workflow manually) builds a debug APK
+via GitHub Actions — download the `bluevault-apk` artifact
+(`BlueVault-debug.apk`, debug-signed for testing/sideloading).
 
 ## Project structure
 
 ```
-app/src/main/java/com/bluevault/app/
-├── MainActivity.kt        # entry point, biometric prompt
-├── VaultViewModel.kt      # app state & vault operations
-├── VaultStore.kt          # encrypted vault file (vault.enc)
-├── Crypto.kt              # PBKDF2 + AES-256-GCM
-├── PasswordTools.kt       # generator & strength checks
-├── BiometricStore.kt      # Keystore-protected quick unlock
-├── AppPrefs.kt            # non-sensitive settings
-├── VaultModels.kt         # entries & categories
-└── ui/
-    ├── Theme.kt           # white & blue palette
-    ├── VaultApp.kt        # setup, unlock, home, detail
-    └── VaultScreens.kt    # add/edit, generator, settings
+app/src/main/
+├── AndroidManifest.xml
+├── assets/www/                 # the vault web app (verbatim from the APK)
+│   ├── index.html
+│   ├── app.js                  # crypto, vault state, UI logic
+│   ├── features.js             # sidebar, generator, import/export
+│   └── styles.css              # white & blue theme
+├── java/com/immortalmgs/txtvault/
+│   └── MainActivity.kt         # Kotlin WebView shell + AndroidVault bridge
+└── res/                        # launcher icons, strings (.txt), themes
+decompiled/                     # reference dumps from the original APK
+legacy-bluevault-compose/       # earlier Compose experiment (not built)
 ```
 
-## Security model
+## Security notes
 
-- The master password is never stored. It derives the AES key in memory only.
-- A wrong password fails GCM authentication — that is how unlock is verified.
-- The vault file (`vault.enc`) only ever contains ciphertext (salt + IV + AES-GCM data).
-- Because there is no account/server, **there is no password recovery**: forget the
-  master password and the vault cannot be opened. Export an encrypted backup to be safe.
-- `android:allowBackup="false"` keeps the vault out of cloud backups.
+- The master password never leaves the device; it derives the AES key in memory (WebCrypto).
+- A wrong password fails AES-GCM authentication — that is how unlock is verified.
+- `android:allowBackup="false"` and `usesCleartextTraffic="false"`.
+- There is no server-side recovery: forget the master password and the vault
+  cannot be opened. Export an encrypted backup and keep it somewhere safe.
 
 ## Tech
 
-Kotlin 2.0.21 · AGP 8.7.3 · Compose BOM 2024.10.01 · compileSdk/targetSdk 35 · minSdk 26
+Kotlin 2.0.21 · AGP 8.7.3 · Gradle 8.9 · compileSdk/targetSdk 35 · minSdk 23 ·
+androidx.webkit (WebViewAssetLoader) · WebCrypto (PBKDF2 / AES-GCM) in the web layer
