@@ -463,9 +463,9 @@ body.hold-dragging,body.hold-dragging *{cursor:grabbing!important}
 .select-badge:active{transform:scale(.92)}
 .password-stack .ps-account-name{color:var(--blue);font-size:13px;text-transform:none;letter-spacing:.02em}
 .detail-name-hl{color:var(--blue)}
-.card-account-label{background:var(--blue);border-color:var(--blue);color:#fff}
+.card-name-value{color:var(--blue);font-weight:700}
 .account-row-head .account-name-input{background:var(--blue-50);border-color:var(--border-blue);color:var(--text);font-weight:600}
-.account-first-name .input{background:var(--blue-50);border-color:var(--border-blue);font-weight:600}
+.account-name-input-first{background:var(--blue-50);border-color:var(--border-blue);font-weight:600}
 @media (min-width:721px){.card-head{padding-right:46px}}
 .selection-bar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(14px + var(--safe-bottom));z-index:70;display:flex;align-items:center;gap:10px;background:var(--bg);border:1.5px solid var(--border-blue);border-radius:18px;padding:10px 12px;box-shadow:0 16px 40px rgba(15,23,42,.28);max-width:calc(100vw - 20px);flex-wrap:wrap;justify-content:center}
 .selection-bar.hidden{display:none}
@@ -516,7 +516,6 @@ html[data-theme="dark"] .btn.danger:hover{background:#991B1B}
 .account-row{position:relative;display:flex;flex-direction:column;gap:8px;border:1.5px solid var(--border);border-radius:12px;padding:10px;margin-bottom:8px;background:#fff}
 .account-row-head{display:flex;gap:8px;align-items:center}
 .account-row-head .account-name-input{flex:1;min-width:0;padding:9px 12px;font-size:14px}
-.account-first-name{margin-bottom:18px}
 .field-label-input,.account-field-label-input{touch-action:none}
 #fieldsList .hold-drag-placeholder,.account-fields-list .hold-drag-placeholder{border-radius:10px;min-height:0}
 .account-remove{flex-shrink:0}

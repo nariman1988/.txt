@@ -967,7 +967,7 @@ function render() {
       <div class="card-body">
         <button class="details-list details-trigger" type="button" onclick="openEntryDetails('${escapeJs(entry.id)}')" aria-label="Open labels and notes for ${escapeHtml(entry.site)}">
           <span class="details-preview-head"><span>Labels &amp; details</span><span>Open tab →</span></span>
-          ${fieldsHtml}
+          ${entry.accountLabel ? `<span class="detail-row card-name-row"><span class="detail-label">Name</span><span class="detail-value card-name-value">${escapeHtml(entry.accountLabel)}</span></span>` : ''}${fieldsHtml}
         </button>
         <div class="password-stack">
           <div class="password-side">
@@ -987,7 +987,6 @@ function render() {
           <span>•</span>
           <span>Updated ${date}</span>
         </div>
-        ${entry.accountLabel ? `<div class="account-label card-account-label">${escapeHtml(entry.accountLabel)}</div>` : ''}
       </div>
     </article>`;
   }).join('');
