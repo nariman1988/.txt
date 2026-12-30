@@ -967,7 +967,7 @@ function render() {
       <div class="card-body">
         <button class="details-list details-trigger" type="button" onclick="openEntryDetails('${escapeJs(entry.id)}')" aria-label="Open labels and notes for ${escapeHtml(entry.site)}">
           <span class="details-preview-head"><span>Labels &amp; details</span><span>Open tab →</span></span>
-          ${entry.accountLabel ? `<span class="detail-row card-name-row"><span class="detail-label">Name</span><span class="detail-value card-name-value">${escapeHtml(entry.accountLabel)}</span></span>` : ''}${fieldsHtml}
+          ${entry.accountLabel ? `<span class="card-first-name">${escapeHtml(entry.accountLabel)}</span>` : ''}${fieldsHtml}
         </button>
         <div class="password-stack">
           <div class="password-side">
@@ -1027,7 +1027,7 @@ function renderEntryDetails() {
     const accountVisible = accountIndex === 0 ? visiblePasswords.has(entry.id) : visiblePasswords.has(`${entry.id}#${accountIndex}`);
     const accountDisplay = accountVisible ? account.password : '•'.repeat(Math.min(account.password.length, 14));
     const accountStrength = strength(account.password);
-    const accountFieldsHtml = accountIndex === 0 ? '' : (account.fields || []).map(field => `<span class="detail-row"><span class="detail-label">${escapeHtml(field.label)}</span><span class="detail-value">${escapeHtml(field.value)}</span><button class="copy-btn" type="button" onclick="event.stopPropagation();copyText('${escapeJs(field.value)}')" title="Copy">${icon('copy')} Copy</button></span>`).join('');
+    const accountFieldsHtml = accountIndex === 0 ? '' : (account.fields || []).map((field, fieldIndex) => `<span class="detail-row" data-label-row data-entry-id="${escapeJs(entry.id)}" data-account-index="${accountIndex}" data-field-index="${fieldIndex}" title="Hold to rearrange label"><span class="detail-label">${escapeHtml(field.label)}</span><span class="detail-value">${escapeHtml(field.value)}</span><button class="copy-btn" type="button" onclick="event.stopPropagation();copyText('${escapeJs(field.value)}')" title="Copy">${icon('copy')} Copy</button><span class="detail-reorder"><span class="detail-drag-hint" aria-hidden="true" title="Hold to rearrange">↕</span><button class="detail-move" type="button" onclick="event.stopPropagation();moveAccountField('${escapeJs(entry.id)}', ${accountIndex}, ${fieldIndex}, -1)" title="Move label up" aria-label="Move ${escapeHtml(field.label)} up">↑</button><button class="detail-move" type="button" onclick="event.stopPropagation();moveAccountField('${escapeJs(entry.id)}', ${accountIndex}, ${fieldIndex}, 1)" title="Move label down" aria-label="Move ${escapeHtml(field.label)} down">↓</button></span></span>`).join('');
     const heading = accountIndex === 0
       ? (account.label ? `<span class="detail-name-hl">${escapeHtml(account.label)}</span> password` : 'Password')
       : `<span class="detail-name-hl">${escapeHtml(account.label || `Account ${accountIndex + 1}`)}</span>`;
@@ -1305,6 +1305,71 @@ async function moveEntryField(id, index, direction) {
   }
 }
 
+async function reorderAccountFieldTo(id, accountIndex, fromIndex, toIndex) {
+  if (entryFieldReorderBusy) return;
+  const entry = entries.find(item => item.id === id);
+  if (!entry || !Array.isArray(entry.accounts)) return;
+  const account = entry.accounts[accountIndex];
+  if (!account || !Array.isArray(account.fields)) return;
+  if (fromIndex === toIndex || fromIndex < 0 || fromIndex >= account.fields.length) return;
+  toIndex = Math.max(0, Math.min(toIndex, account.fields.length - 1));
+  const previousEntries = entries;
+  const fields = [...account.fields];
+  const [moved] = fields.splice(fromIndex, 1);
+  fields.splice(toIndex, 0, moved);
+  if (fields.every((field, i) => field === account.fields[i])) return;
+  entries = entries.map(item => item.id === id ? { ...item, accounts: item.accounts.map((a, i) => i === accountIndex ? { ...a, fields } : a) } : item);
+  entryFieldReorderBusy = true;
+  try {
+    await save();
+    render();
+    if (detailEntryId === id) renderEntryDetails();
+    showToast('Label order updated');
+  } catch (error) {
+    entries = previousEntries;
+    render();
+    if (detailEntryId === id) renderEntryDetails();
+    showToast('Could not reorder labels. Please try again.');
+  } finally {
+    entryFieldReorderBusy = false;
+  }
+}
+
+async function moveAccountField(id, accountIndex, index, direction) {
+  if (entryFieldReorderBusy) return;
+  const entry = entries.find(item => item.id === id);
+  if (!entry || !Array.isArray(entry.accounts)) return;
+  const account = entry.accounts[accountIndex];
+  if (!account || !Array.isArray(account.fields)) return;
+  const targetIndex = index + direction;
+  if (targetIndex < 0 || targetIndex >= account.fields.length) return;
+  const rowSelector = `[data-account-index="${accountIndex}"]`;
+  const flipRows = detailEntryId === id ? [...document.querySelectorAll(`#detailContent [data-label-row]${rowSelector}`)] : [];
+  const flipTops = flipRows.map(row => row.getBoundingClientRect().top);
+  const previousEntries = entries;
+  const fields = [...account.fields];
+  [fields[index], fields[targetIndex]] = [fields[targetIndex], fields[index]];
+  entries = entries.map(item => item.id === id ? { ...item, accounts: item.accounts.map((a, i) => i === accountIndex ? { ...a, fields } : a) } : item);
+  entryFieldReorderBusy = true;
+  try {
+    await save();
+    render();
+    if (detailEntryId === id) renderEntryDetails();
+    if (flipRows.length) {
+      const newRows = [...document.querySelectorAll(`#detailContent [data-label-row]${rowSelector}`)];
+      playSwapAnimation(newRows[targetIndex], newRows[index], flipTops[index] - flipTops[targetIndex], flipTops[targetIndex] - flipTops[index]);
+    }
+    showToast('Label order updated');
+  } catch (error) {
+    entries = previousEntries;
+    render();
+    if (detailEntryId === id) renderEntryDetails();
+    showToast('Could not reorder labels. Please try again.');
+  } finally {
+    entryFieldReorderBusy = false;
+  }
+}
+
 // MULTI-SELECT: the circle-check button on each card toggles its
 // selection; the bottom bar (shown while anything is selected) deletes
 // the picks together or combines them into one card as first, second,
@@ -1567,10 +1632,8 @@ function addAccountField(button, label = '', value = '') {
 
 function addAccountRow(label = '', password = '', fields = null) {
   const fieldsToShow = Array.isArray(fields) && fields.length
-    ? fields.map((field, index) => (index === 0 && !field.value && label
-        ? { label: field.label || 'Field', value: label }
-        : field))
-    : [{ label: 'Email', value: label || '' }, { label: 'Username', value: '' }];
+    ? fields
+    : [{ label: 'Email', value: '' }, { label: 'Username', value: '' }];
   const firstFieldValue = (fieldsToShow[0] && fieldsToShow[0].value) || '';
   const nameValue = label && label !== firstFieldValue ? label : '';
   const row = document.createElement('div');
@@ -1849,7 +1912,11 @@ function startHoldDrag(state) {
     const original = source.querySelectorAll('input')[inputIndex];
     if (original) input.value = original.value;
   });
-  if (state.kind === 'formlabel' && document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  if (state.kind === 'formlabel') {
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    const selection = window.getSelection && window.getSelection();
+    if (selection) selection.removeAllRanges();
+  }
 
   state.placeholderPending = false;
   const placeholder = document.createElement('div');
@@ -1912,7 +1979,8 @@ function cancelHoldDrag(state, save) {
     } else if (state.kind === 'label') {
       removeDragGhost();
       const entry = entries.find(item => item.id === state.entryId);
-      if (entry) reorderEntryFieldTo(state.entryId, state.fromIndex, state.targetIndex);
+      if (entry && state.accountIndex) reorderAccountFieldTo(state.entryId, state.accountIndex, state.fromIndex, state.targetIndex);
+      else if (entry) reorderEntryFieldTo(state.entryId, state.fromIndex, state.targetIndex);
       else { renderEntryDetails(); }
     }
   } else if (!save) {
@@ -1932,7 +2000,8 @@ function onHoldDragMove(event) {
   if (!state.active) {
     const dx = event.clientX - state.startX;
     const dy = event.clientY - state.startY;
-    if (Math.hypot(dx, dy) > 12) cancelPendingHoldDrag(state);
+    const tolerance = state.kind === 'formlabel' ? 22 : 12;
+    if (Math.hypot(dx, dy) > tolerance) cancelPendingHoldDrag(state);
     return;
   }
   state.lastclientX = event.clientX;
@@ -1963,10 +2032,10 @@ function cancelPendingHoldDrag(state) {
   if (holdDrag === state) holdDrag = null;
 }
 
-function beginHoldDragWatch(kind, source, entryId, fromIndex, event) {
+function beginHoldDragWatch(kind, source, entryId, fromIndex, event, accountIndex = 0) {
   if (holdDrag || entryReorderBusy || entryFieldReorderBusy) return;
   const state = {
-    kind, source, entryId, fromIndex,
+    kind, source, entryId, fromIndex, accountIndex,
     startX: event.clientX, startY: event.clientY,
     targetIndex: fromIndex, active: false, raf: 0, moved: false
   };
@@ -2008,7 +2077,7 @@ byId('detailContent').addEventListener('pointerdown', event => {
   const entryId = row.dataset.entryId || detailEntryId;
   if (!entryId) return;
   event.preventDefault();
-  beginHoldDragWatch('label', row, entryId, fromIndex, event);
+  beginHoldDragWatch('label', row, entryId, fromIndex, event, Number(row.dataset.accountIndex || 0));
 });
 
 // Form label drag: press and hold a field's label box in the add/edit form
@@ -2017,14 +2086,14 @@ byId('detailContent').addEventListener('pointerdown', event => {
 // a steady hold turns into a drag.
 byId('fieldsList').addEventListener('pointerdown', event => {
   if (!vaultUnlocked || entryReorderBusy || entryFieldReorderBusy) return;
-  if (!event.target.closest('.field-label-input')) return;
+  if (event.target.closest('button, .field-value-input')) return;
   const row = event.target.closest('.field-row');
   if (!row) return;
   beginHoldDragWatch('formlabel', row, null, 0, event);
 });
 byId('accountsList').addEventListener('pointerdown', event => {
   if (!vaultUnlocked || entryReorderBusy || entryFieldReorderBusy) return;
-  if (!event.target.closest('.account-field-label-input')) return;
+  if (event.target.closest('button, .account-field-value-input')) return;
   const row = event.target.closest('.account-field-row');
   if (!row) return;
   beginHoldDragWatch('formlabel', row, null, 0, event);

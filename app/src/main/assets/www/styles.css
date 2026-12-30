@@ -463,7 +463,7 @@ body.hold-dragging,body.hold-dragging *{cursor:grabbing!important}
 .select-badge:active{transform:scale(.92)}
 .password-stack .ps-account-name{color:var(--blue);font-size:13px;text-transform:none;letter-spacing:.02em}
 .detail-name-hl{color:var(--blue)}
-.card-name-value{color:var(--blue);font-weight:700}
+.card-first-name{display:block;color:var(--blue);font-weight:700;font-size:14.5px;padding:2px 0 7px}
 .account-row-head .account-name-input{background:var(--blue-50);border-color:var(--border-blue);color:var(--text);font-weight:600}
 .account-name-input-first{background:var(--blue-50);border-color:var(--border-blue);font-weight:600}
 @media (min-width:721px){.card-head{padding-right:46px}}
