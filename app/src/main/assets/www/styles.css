@@ -497,3 +497,6 @@ html[data-theme="dark"] .btn.danger:hover{background:#991B1B}
 .account-password-box .eye-btn{width:36px;height:36px}
 [data-theme="dark"] .account-row{background:#111C33}
 .ps-account{margin-top:12px;padding-top:12px;border-top:1px dashed var(--border-blue)}
+/* Extra-account password fields use the same font as every other input
+   (the main password field keeps its monospace font). */
+.account-password-box .account-password-input{font-family:'Inter',system-ui,-apple-system,sans-serif;font-size:14px;font-weight:400}

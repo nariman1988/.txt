@@ -116,18 +116,18 @@ jobs:
           git commit -m "CI: built BlueVault-release.apk [skip ci]"
           git push origin "HEAD:${{ github.ref_name }}"
 
-      - name: Publish GitHub Release (v1.2.7)
+      - name: Publish GitHub Release (v1.2.8)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="v1.2.7"
+          TAG="v1.2.8"
           NOTES="Android release of .txt — the white & blue encrypted password vault.
 
-          **Install:** download BlueVault-release.apk, copy it to your phone and open it (allow installs from this source). If you already have v1.2.4, v1.2.5 or v1.2.6, install over it directly — nothing to delete.
+          **Install:** download BlueVault-release.apk, copy it to your phone and open it (allow installs from this source). If you already have v1.2.4, v1.2.5, v1.2.6 or v1.2.7, install over it directly — nothing to delete.
 
           **Coming from an older .txt:** older builds were each signed with a different one-time debug key, and Android can never install a differently-signed build over them. So this release uses a new app identity: it installs *beside* the old app with no conflict and no data loss. To move over: (1) in the old app, use the sidebar **Export passwords** and save a backup; (2) install this APK; (3) open the new .txt, create your master password, then sidebar **Import passwords** and pick the backup; (4) check your passwords are there, then delete the old .txt if you like. From now on, updates always install over this app normally (same identity + same signing key every time) — no more conflicts, no more repeated migration.
 
-          **Highlights:** PBKDF2-SHA256 (250k iterations) + AES-256-GCM encrypted vault, everything on-device; hold a card to drag it at half size under your finger with faster-as-you-go edge scrolling; sidebar generator that keeps your reference as the recognizable layout and only swaps a few letters for numbers/signs (a->@, e->3, i->1, o->0, s->$) plus digits/symbols at the end; buttons no longer flash a blue sheet when tapped or held on touchscreens; one card can hold several accounts/passwords (e.g. five emails under one name) with show/copy per account; longer label-value boxes and a fixed-size notes box; password management and import/export; auto-lock on page hide / idle timeout."
+          **Highlights:** PBKDF2-SHA256 (250k iterations) + AES-256-GCM encrypted vault, everything on-device; hold a card to drag it at half size under your finger with faster-as-you-go edge scrolling; sidebar generator that keeps your reference as the recognizable layout and only swaps a few letters for numbers/signs (a->@, e->3, i->1, o->0, s->$) plus digits/symbols at the end; buttons no longer flash a blue sheet when tapped or held on touchscreens, and extra-account password fields use the app font like all other inputs; one card can hold several accounts/passwords (e.g. five emails under one name) with show/copy per account; longer label-value boxes and a fixed-size notes box; password management and import/export; auto-lock on page hide / idle timeout."
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             if gh api "repos/${{ github.repository }}/git/ref/tags/$TAG" >/dev/null 2>&1; then
               gh release create "$TAG" --title ".txt $TAG" --notes "$NOTES"
