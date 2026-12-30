@@ -21,7 +21,7 @@
 <title>.txt</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=20">
+<link rel="stylesheet" href="styles.css?v=21">
 </head>
 <body>
 
@@ -226,8 +226,8 @@
     </button>
     <div class="sidebar-section-label">Password generator</div>
     <div class="sidebar-generator">
-      <label class="field-label" for="sidebarPasswordReference">Password reference</label>
-      <input id="sidebarPasswordReference" class="input" type="text" placeholder="e.g. Nariman" autocomplete="off">
+      <label class="field-label" for="sidebarPasswordReference">Password reference (optional)</label>
+      <input id="sidebarPasswordReference" class="input" type="text" placeholder="e.g. gmail, github…" autocomplete="off">
       <label class="field-label" for="sidebarPasswordStrength">Strength preset</label>
       <select id="sidebarPasswordStrength" class="input">
         <option value="weak">Weak</option>
@@ -236,7 +236,7 @@
         <option value="strong">Strong</option>
       </select>
       <button class="sidebar-item sidebar-generate-btn" id="sidebarGeneratePasswordBtn" type="button">Generate password</button>
-      <p class="sidebar-generator-hint">The reference fills Website / App in the add form. You can edit it and add other labels.</p>
+      <p class="sidebar-generator-hint">Optional. If you add one, part of it is mixed into the password and it fills Website / App. Leave it empty for a fully random password.</p>
       <p class="auth-error hidden" id="sidebarGeneratorError" role="alert"></p>
       <div id="sidebarGeneratedPasswordWrap" class="hidden" aria-live="polite">
         <label class="field-label" for="sidebarGeneratedPassword">Generated password</label>
@@ -392,7 +392,7 @@
 <!-- TOAST -->
 <div id="toast" class="toast hidden" role="status">Copied!</div>
 
-<script src="app.js?v=20"></script>
-<script src="features.js?v=11"></script>
+<script src="app.js?v=21"></script>
+<script src="features.js?v=12"></script>
 </body>
 </html>

@@ -48,59 +48,111 @@ function resetSidebarGenerator() {
   clearFeatureError('sidebarGeneratorError');
 }
 
+function cryptoRandomInt(max) {
+  // Unbiased random integer in [0, max) from the WebCrypto RNG (Math.random fallback).
+  max = Math.floor(max);
+  if (max <= 1) return 0;
+  if (window.crypto && window.crypto.getRandomValues) {
+    const limit = Math.floor(0x100000000 / max) * max;
+    const values = new Uint32Array(1);
+    let value;
+    do {
+      window.crypto.getRandomValues(values);
+      value = values[0];
+    } while (value >= limit);
+    return value % max;
+  }
+  return Math.floor(Math.random() * max);
+}
+
+function cryptoShuffle(items) {
+  for (let i = items.length - 1; i > 0; i--) {
+    const j = cryptoRandomInt(i + 1);
+    const tmp = items[i];
+    items[i] = items[j];
+    items[j] = tmp;
+  }
+  return items;
+}
+
+function randomPickChar(characters) {
+  return characters.charAt(cryptoRandomInt(characters.length));
+}
+
 function sidebarRandomCharacters(length, characters) {
   let result = '';
-  if (window.crypto && window.crypto.getRandomValues) {
-    const values = new Uint32Array(length);
-    window.crypto.getRandomValues(values);
-    for (let index = 0; index < length; index++) result += characters[values[index] % characters.length];
-  } else {
-    for (let index = 0; index < length; index++) result += characters[Math.floor(Math.random() * characters.length)];
-  }
+  for (let index = 0; index < length; index++) result += randomPickChar(characters);
   return result;
 }
 
 function generateReferencePassword(reference, presetName = 'good') {
-  const cleanReference = String(reference || '').trim().replace(/[^A-Za-z0-9]/g, '');
-  if (!cleanReference) throw new Error('Enter a reference with letters or numbers.');
   const preset = SIDEBAR_PASSWORD_PRESETS[presetName] || SIDEBAR_PASSWORD_PRESETS.good;
-  const suffixLength = preset.digits + preset.symbols;
-  const baseLength = Math.max(1, preset.length - suffixLength);
-  let base = cleanReference;
-  while (base.length < baseLength) base += cleanReference;
-  base = base.slice(0, baseLength);
-  base = preset.capitalize
-    ? base.charAt(0).toUpperCase() + base.slice(1).toLowerCase()
-    : base.toLowerCase();
+  const cleanReference = String(reference || '').trim().replace(/[^A-Za-z0-9]/g, '');
+  // Slight length jitter (-1..+1) so every tap produces a differently-shaped password.
+  const length = Math.max(6, preset.length + cryptoRandomInt(3) - 1);
+  const lower = 'abcdefghijkmnpqrstuvwxyz';
+  const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 
+  // Start fully random — never a repeated word pattern.
+  const chars = Array.from({ length }, () => randomPickChar(lower));
+  const usedPositions = new Set();
+  const pickPosition = () => {
+    if (usedPositions.size >= length) usedPositions.clear();
+    let position;
+    do { position = cryptoRandomInt(length); } while (usedPositions.has(position));
+    usedPositions.add(position);
+    return position;
+  };
+
+  // Mix in reference characters at random positions (reference is optional).
+  if (cleanReference) {
+    const referenceChars = cleanReference.split('');
+    const count = Math.min(cleanReference.length, Math.max(1, Math.ceil(length * 0.5)));
+    const pool = [];
+    while (pool.length < count) pool.push(...cryptoShuffle([...referenceChars]));
+    for (let i = 0; i < count; i++) chars[pickPosition()] = pool[i];
+  }
+
+  // Leet substitutions at random positions.
   const replacements = { a: '@', e: '3', i: '1', o: '0', s: '$' };
   let remaining = preset.substitutions;
-  base = base.replace(/[a-z]/gi, character => {
-    if (!remaining) return character;
-    const replacement = replacements[character.toLowerCase()];
-    if (!replacement) return character;
-    remaining--;
-    return replacement;
-  });
-
-  // Numeric-only references still get the character variety promised by the preset.
-  if (preset.capitalize) {
-    if (!/[A-Z]/.test(base)) base = sidebarRandomCharacters(1, 'ABCDEFGHJKLMNPQRSTUVWXYZ') + base.slice(1);
-    if (!/[a-z]/.test(base)) base = base.slice(0, -1) + sidebarRandomCharacters(1, 'abcdefghijkmnpqrstuvwxyz');
+  if (remaining > 0) {
+    const candidates = cryptoShuffle(chars.map((c, i) => i).filter(i => replacements[chars[i].toLowerCase()]));
+    for (const position of candidates) {
+      if (!remaining) break;
+      chars[position] = replacements[chars[position].toLowerCase()];
+      usedPositions.add(position);
+      remaining--;
+    }
   }
-  return base + sidebarRandomCharacters(preset.digits, '23456789') + sidebarRandomCharacters(preset.symbols, '@#$%&*');
+
+  // Digits and symbols at random positions (interleaved, not a fixed suffix).
+  for (let i = 0; i < preset.digits; i++) chars[pickPosition()] = randomPickChar('0123456789');
+  for (let i = 0; i < preset.symbols; i++) chars[pickPosition()] = randomPickChar('@#$%&*');
+
+  if (preset.capitalize) {
+    chars[pickPosition()] = randomPickChar(upper);
+    if (!chars.some(c => /[a-z]/.test(c))) chars[pickPosition()] = randomPickChar(lower);
+  }
+
+  return cryptoShuffle(chars).join('');
 }
 
 function generateSidebarPassword() {
   clearFeatureError('sidebarGeneratorError');
   try {
     const reference = byId('sidebarPasswordReference').value.trim();
-    const password = generateReferencePassword(reference, byId('sidebarPasswordStrength').value);
+    let password = generateReferencePassword(reference, byId('sidebarPasswordStrength').value);
+    // Every tap must yield a new password, never the same one twice in a row.
+    let guard = 0;
+    while (password === sidebarGeneratedPassword && guard++ < 5) {
+      password = generateReferencePassword(reference, byId('sidebarPasswordStrength').value);
+    }
     sidebarGeneratedReference = reference;
     sidebarGeneratedPassword = password;
     byId('sidebarGeneratedPassword').value = password;
     byId('sidebarGeneratedPasswordWrap').classList.remove('hidden');
-    showToast('Reference password generated');
+    showToast('Password generated');
   } catch (error) {
     sidebarGeneratedPassword = '';
     sidebarGeneratedReference = '';

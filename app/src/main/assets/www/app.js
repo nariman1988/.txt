@@ -822,11 +822,11 @@ function entryFieldsHtml(entry, includeCopy = false, reorder = false) {
     return `<span class="detail-row"><span class="detail-label">Details</span><span class="detail-value empty">No additional fields</span></span>`;
   }
   return entry.fields.map((field, index) => `
-    <span class="detail-row">
+    <span class="detail-row" ${reorder ? `data-label-row data-entry-id="${escapeJs(entry.id)}" data-field-index="${index}" title="Hold to rearrange label"` : ''}>
       <span class="detail-label">${escapeHtml(field.label)}</span>
       <span class="detail-value">${escapeHtml(field.value)}</span>
       ${includeCopy ? `<button class="copy-btn" type="button" onclick="event.stopPropagation();copyText('${escapeJs(field.value)}')" title="Copy">${icon('copy')} Copy</button>` : ''}
-      ${reorder ? `<span class="detail-reorder">
+      ${reorder ? `<span class="detail-reorder"><span class="detail-drag-hint" aria-hidden="true" title="Hold to rearrange">↕</span>
         <button class="detail-move" type="button" onclick="event.stopPropagation();moveEntryField('${escapeJs(entry.id)}', ${index}, -1)" title="Move label up" aria-label="Move ${escapeHtml(field.label)} up">↑</button>
         <button class="detail-move" type="button" onclick="event.stopPropagation();moveEntryField('${escapeJs(entry.id)}', ${index}, 1)" title="Move label down" aria-label="Move ${escapeHtml(field.label)} down">↓</button>
       </span>` : ''}
@@ -872,7 +872,7 @@ function render() {
     return `
     <article class="card" data-entry-id="${escapeHtml(entry.id)}" style="animation-delay:${index * 60}ms">
       <div class="card-head">
-        <span class="drag-handle" draggable="true" data-drag-handle role="button" tabindex="0" aria-label="Drag or use arrow keys to reorder ${escapeHtml(entry.site)}" title="Drag to rearrange">↕</span>
+        <span class="drag-handle" data-drag-handle role="button" tabindex="0" aria-label="Hold and drag to reorder ${escapeHtml(entry.site)}, or use arrow keys" title="Hold to rearrange">↕</span>
         <button class="avatar avatar-trigger" type="button" onclick="openEntryDetails('${escapeJs(entry.id)}')" aria-label="Open details for ${escapeHtml(entry.site)}" title="Open full details">${escapeHtml(initial)}</button>
         <div class="card-title">
           <h3>${escapeHtml(entry.site)}</h3>
@@ -1087,6 +1087,34 @@ function moveEntry(id, direction) {
   return reorderEntries(id, target.id, direction > 0);
 }
 
+async function reorderEntryFieldTo(id, fromIndex, toIndex) {
+  if (entryFieldReorderBusy) return;
+  const entry = entries.find(item => item.id === id);
+  if (!entry || fromIndex === toIndex) return;
+  if (fromIndex < 0 || fromIndex >= entry.fields.length) return;
+  toIndex = Math.max(0, Math.min(toIndex, entry.fields.length - 1));
+  const previousEntries = entries;
+  const fields = [...entry.fields];
+  const [moved] = fields.splice(fromIndex, 1);
+  fields.splice(toIndex, 0, moved);
+  if (fields.every((field, i) => field === entry.fields[i])) return;
+  entries = entries.map(item => item.id === id ? { ...item, fields } : item);
+  entryFieldReorderBusy = true;
+  try {
+    await save();
+    render();
+    if (detailEntryId === id) renderEntryDetails();
+    showToast('Label order updated');
+  } catch (error) {
+    entries = previousEntries;
+    render();
+    if (detailEntryId === id) renderEntryDetails();
+    showToast('Could not reorder labels. Please try again.');
+  } finally {
+    entryFieldReorderBusy = false;
+  }
+}
+
 async function moveEntryField(id, index, direction) {
   if (entryFieldReorderBusy) return;
   const entry = entries.find(item => item.id === id);
@@ -1190,6 +1218,7 @@ function openAdd() {
   addFieldRow('Username', '');
   updateStrength();
   byId('modalOverlay').classList.remove('hidden');
+  document.body.classList.add('editing-active');
   setTimeout(() => byId('fSite').focus(), 50);
 }
 
@@ -1209,10 +1238,12 @@ function openEdit(id) {
   (entry.fields.length ? entry.fields : [{ label: 'Email', value: '' }]).forEach(field => addFieldRow(field.label, field.value));
   updateStrength();
   byId('modalOverlay').classList.remove('hidden');
+  document.body.classList.add('editing-active');
 }
 
 function closeModal() {
   byId('modalOverlay').classList.add('hidden');
+  document.body.classList.remove('editing-active');
 }
 
 function moveFieldRow(button, direction) {
@@ -1285,9 +1316,35 @@ async function saveEntry() {
 }
 
 function generatePassword() {
-  const characters = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%&*';
-  let password = '';
-  for (let i = 0; i < 16; i++) password += characters[Math.floor(Math.random() * characters.length)];
+  const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const lower = 'abcdefghijkmnpqrstuvwxyz';
+  const digits = '23456789';
+  const symbols = '!@#$%&*';
+  const sets = [upper, lower, digits, symbols];
+  const pool = sets.join('');
+  const randomInt = max => {
+    if (window.crypto && window.crypto.getRandomValues) {
+      const limit = Math.floor(0x100000000 / max) * max;
+      const values = new Uint32Array(1);
+      let value;
+      do { window.crypto.getRandomValues(values); value = values[0]; } while (value >= limit);
+      return value % max;
+    }
+    return Math.floor(Math.random() * max);
+  };
+  const pick = chars => chars.charAt(randomInt(chars.length));
+  const build = () => {
+    const chars = sets.map(pick); // guarantee one of each class
+    while (chars.length < 16) chars.push(pick(pool));
+    for (let i = chars.length - 1; i > 0; i--) {
+      const j = randomInt(i + 1);
+      const tmp = chars[i]; chars[i] = chars[j]; chars[j] = tmp;
+    }
+    return chars.join('');
+  };
+  let password = build();
+  let guard = 0;
+  while (password === byId('fPassword').value && guard++ < 5) password = build();
   byId('fPassword').value = password;
   updateStrength();
   showToast('Strong password generated');
@@ -1307,13 +1364,6 @@ function updateStrength() {
 // EVENTS
 byId('addBtnTop').addEventListener('click', openAdd);
 
-function clearDragState() {
-  draggedEntryId = null;
-  byId('list').querySelectorAll('.dragging, .drag-before, .drag-after').forEach(card => {
-    card.classList.remove('dragging', 'drag-before', 'drag-after');
-  });
-}
-
 byId('list').addEventListener('click', event => {
   const button = event.target.closest('[data-move-entry]');
   if (!button) return;
@@ -1324,44 +1374,257 @@ byId('list').addEventListener('click', event => {
   moveEntry(card.dataset.entryId, Number(button.dataset.moveEntry));
 });
 
-byId('list').addEventListener('dragstart', event => {
-  const handle = event.target.closest('[data-drag-handle]');
-  if (!handle || !vaultUnlocked || entryReorderBusy) {
-    event.preventDefault();
+// ---- Hold-to-drag reorder (cards + labels) ----
+// Press and hold the card handle or a label row, the item lifts as a smaller
+// floating preview under the finger, a gap shows the landing spot, and the
+// list auto-scrolls near the top/bottom edge. Release to drop.
+const HOLD_DRAG_DELAY = 350;
+const EDGE_SCROLL_ZONE = 72;
+const EDGE_SCROLL_MAX = 14;
+
+let holdDrag = null;
+
+function visibleCardSiblings(excludeCard) {
+  return [...byId('list').querySelectorAll('.card')].filter(card => card !== excludeCard);
+}
+
+function holdDragIndexFromY(clientY, siblings) {
+  for (let i = 0; i < siblings.length; i++) {
+    const bounds = siblings[i].getBoundingClientRect();
+    if (clientY < bounds.top + bounds.height / 2) return i;
+  }
+  return siblings.length;
+}
+
+function holdDragScrollStep(state) {
+  const delta = state.lastclientY;
+  let scrollDelta = 0;
+  if (delta < EDGE_SCROLL_ZONE) scrollDelta = -(EDGE_SCROLL_ZONE - delta) / EDGE_SCROLL_ZONE * EDGE_SCROLL_MAX;
+  else if (window.innerHeight - delta < EDGE_SCROLL_ZONE) scrollDelta = (EDGE_SCROLL_ZONE - (window.innerHeight - delta)) / EDGE_SCROLL_ZONE * EDGE_SCROLL_MAX;
+  if (scrollDelta) {
+    if (state.kind === 'label' && state.source) {
+      const scroller = state.source.closest('.detail-content, .entry-detail-tab') || state.source.parentElement;
+      let scrolled = false;
+      if (scroller && scroller.scrollHeight > scroller.clientHeight) { scroller.scrollTop += scrollDelta; scrolled = true; }
+      if (!scrolled) window.scrollBy(0, scrollDelta);
+    } else {
+      window.scrollBy(0, scrollDelta);
+    }
+    updateHoldDragPosition(state);
+  }
+}
+
+function holdDragAnimationLoop() {
+  const state = holdDrag;
+  if (!state || !state.active) return;
+  holdDragScrollStep(state);
+  state.raf = requestAnimationFrame(holdDragAnimationLoop);
+}
+
+function updateHoldDragPosition(state) {
+  const rect = state.sourceRect;
+  state.ghost.style.transform = `translate(${state.lastclientX - rect.width * state.scale / 2}px, ${state.lastclientY - rect.height * state.scale / 2 - 6}px) scale(${state.scale})`;
+  state.clampInfo.style.transform = `translate(${state.lastclientX - state.clampInfo.offsetWidth / 2}px, ${state.lastclientY - 34}px)`;
+  if (state.kind === 'card') {
+    positionHoldCardGap(state);
+  } else {
+    positionHoldLabelGap(state);
+  }
+}
+
+function positionHoldCardGap(state) {
+  const siblings = visibleCardSiblings(state.source);
+  const index = holdDragIndexFromY(state.lastclientY, siblings);
+  if (state.placeholder.parentElement !== byId('list')) byId('list').appendChild(state.placeholder);
+  const reference = siblings[index] || null;
+  if (reference) byId('list').insertBefore(state.placeholder, reference);
+  else byId('list').appendChild(state.placeholder);
+  state.targetIndex = index;
+}
+
+function positionHoldLabelGap(state) {
+  const container = state.source.parentElement;
+  if (!container) return;
+  const siblings = [...container.querySelectorAll('[data-label-row]')].filter(el => el !== state.source);
+  let targetIndex = siblings.length;
+  for (let i = 0; i < siblings.length; i++) {
+    const bounds = siblings[i].getBoundingClientRect();
+    if (state.lastclientY < bounds.top + bounds.height / 2) { targetIndex = i; break; }
+  }
+  if (state.placeholder.parentElement !== container) container.appendChild(state.placeholder);
+  const reference = siblings[targetIndex] || null;
+  if (reference) container.insertBefore(state.placeholder, reference);
+  else container.appendChild(state.placeholder);
+  state.targetIndex = targetIndex;
+  state.container = container;
+}
+
+
+function startHoldDrag(state) {
+  state.active = true;
+  const source = state.source;
+  const rect = source.getBoundingClientRect();
+  state.rect = rect;
+  state.sourceRect = rect;
+  state.scale = state.kind === 'card' ? 0.78 : 1;
+  state.lastclientX = state.startX;
+  state.lastclientY = state.startY;
+  state.lastScrollY = window.scrollY;
+
+  const ghost = source.cloneNode(true);
+  ghost.classList.add(state.kind === 'card' ? 'hold-drag-ghost-card' : 'hold-drag-ghost-label');
+  ghost.style.width = rect.width + 'px';
+  ghost.style.height = rect.height + 'px';
+  if (state.kind === 'card') { ghost.style.width = rect.width + 'px'; }
+  ghost.setAttribute('aria-hidden', 'true');
+  document.body.appendChild(ghost);
+  state.ghost = ghost;
+
+  state.placeholderPending = false;
+  const placeholder = document.createElement('div');
+  placeholder.className = 'hold-drag-placeholder';
+  placeholder.style.height = rect.height + 'px';
+  source.parentElement.insertBefore(placeholder, source);
+  source.style.display = 'none';
+  state.placeholder = placeholder;
+
+  const clampInfo = document.createElement('div');
+  clampInfo.className = 'hold-drag-clamp-info hidden';
+  clampInfo.textContent = state.kind === 'card' ? 'Release to drop' : 'Release to drop label';
+  document.body.appendChild(clampInfo);
+  state.clampInfo = clampInfo;
+
+  if (state.kind === 'card') document.body.classList.add('hold-dragging');
+  source.classList.add('dragging');
+  updateHoldDragPosition(state);
+  if (state.kind === 'card') positionHoldCardGap(state);
+  else positionHoldLabelGap(state);
+  state.raf = requestAnimationFrame(holdDragAnimationLoop);
+  if (navigator.vibrate) navigator.vibrate(35);
+}
+
+function removeDragGhost() {
+  document.querySelectorAll('.hold-drag-ghost-card, .hold-drag-ghost-label').forEach(el => el.remove());
+}
+
+function cancelHoldDrag(state, save) {
+  cancelAnimationFrame(state.raf);
+  if (state.placeholder && state.placeholder.parentElement) state.placeholder.remove();
+  removeDragGhost();
+  if (state.clampInfo) state.clampInfo.remove();
+  if (state.source) {
+    state.source.style.display = '';
+    state.source.classList.remove('dragging');
+  }
+  document.body.classList.remove('hold-dragging');
+  if (holdDrag === state) holdDrag = null;
+  document.removeEventListener('pointermove', onHoldDragMove, true);
+  document.removeEventListener('pointerup', onHoldDragUp, true);
+  document.removeEventListener('pointercancel', onHoldDragCancel, true);
+
+  if (save && state.active) {
+    if (state.kind === 'card') {
+      const visible = getVisibleEntries();
+      const sourceIndex = state.fromIndex;
+      const targetIndex = Math.max(0, Math.min(state.targetIndex, visible.length - 1));
+      if (sourceIndex !== targetIndex) {
+        const sourceId = visible[sourceIndex] && visible[sourceIndex].id;
+        const targetId = visible[targetIndex] && visible[targetIndex].id;
+        const after = targetIndex > sourceIndex;
+        if (sourceId && targetId && sourceId !== targetId) reorderEntries(sourceId, targetId, after);
+        else render();
+      } else render();
+    } else if (state.kind === 'label') {
+      removeDragGhost();
+      const entry = entries.find(item => item.id === state.entryId);
+      if (entry) reorderEntryFieldTo(state.entryId, state.fromIndex, state.targetIndex);
+      else { renderEntryDetails(); }
+    }
+  } else if (!save) {
+    if (state.kind === 'card') render();
+    else if (state.kind === 'label' && state.entryId) renderEntryDetails();
+  }
+}
+
+function onHoldDragMove(event) {
+  const state = holdDrag;
+  if (!state) return;
+  if (!state.active) {
+    const dx = event.clientX - state.startX;
+    const dy = event.clientY - state.startY;
+    if (Math.hypot(dx, dy) > 12) cancelPendingHoldDrag(state);
     return;
   }
+  state.lastclientX = event.clientX;
+  state.lastclientY = event.clientY;
+  updateHoldDragPosition(state);
+}
+
+function onHoldDragUp() {
+  const state = holdDrag;
+  if (!state) return;
+  if (!state.active) { cancelPendingHoldDrag(state); return; }
+  cancelHoldDrag(state, true);
+}
+
+function onHoldDragCancel() {
+  const state = holdDrag;
+  if (!state) return;
+  if (state.active) cancelHoldDrag(state, false);
+  else cancelPendingHoldDrag(state);
+}
+
+function cancelPendingHoldDrag(state) {
+  clearTimeout(state.timer);
+  document.removeEventListener('pointermove', onHoldDragMove, true);
+  document.removeEventListener('pointerup', onHoldDragUp, true);
+  document.removeEventListener('pointercancel', onHoldDragCancel, true);
+  if (holdDrag === state) holdDrag = null;
+}
+
+function beginHoldDragWatch(kind, source, entryId, fromIndex, event) {
+  if (holdDrag || entryReorderBusy || entryFieldReorderBusy) return;
+  const state = {
+    kind, source, entryId, fromIndex,
+    startX: event.clientX, startY: event.clientY,
+    targetIndex: fromIndex, active: false, raf: 0, moved: false
+  };
+  holdDrag = state;
+  document.addEventListener('pointermove', onHoldDragMove, true);
+  document.addEventListener('pointerup', onHoldDragUp, true);
+  document.addEventListener('pointercancel', onHoldDragCancel, true);
+  state.timer = setTimeout(() => {
+    if (holdDrag !== state || state.active) return;
+    startHoldDrag(state);
+  }, HOLD_DRAG_DELAY);
+}
+
+// Card drag: press and hold the ↕ handle.
+byId('list').addEventListener('pointerdown', event => {
+  const handle = event.target.closest('[data-drag-handle]');
+  if (!handle || !vaultUnlocked || entryReorderBusy) return;
   const card = handle.closest('.card');
   if (!card) return;
-  draggedEntryId = card.dataset.entryId;
-  card.classList.add('dragging');
-  if (event.dataTransfer) {
-    event.dataTransfer.effectAllowed = 'move';
-    event.dataTransfer.setData('text/plain', draggedEntryId);
-  }
+  const visible = getVisibleEntries();
+  const fromIndex = visible.findIndex(item => item.id === card.dataset.entryId);
+  if (fromIndex < 0) return;
+  event.preventDefault();
+  beginHoldDragWatch('card', card, card.dataset.entryId, fromIndex, event);
 });
 
-byId('list').addEventListener('dragover', event => {
-  const card = event.target.closest('.card');
-  if (!card || !draggedEntryId || card.dataset.entryId === draggedEntryId) return;
+// Label drag: press and hold a detail label row (full details tab).
+byId('detailContent').addEventListener('pointerdown', event => {
+  if (!vaultUnlocked || entryFieldReorderBusy) return;
+  const row = event.target.closest('[data-label-row]');
+  if (!row || event.target.closest('button') || event.target.closest('.detail-reorder')) return;
+  const fromIndex = Number(row.dataset.fieldIndex);
+  if (!Number.isInteger(fromIndex) || fromIndex < 0) return;
+  const entryId = row.dataset.entryId || detailEntryId;
+  if (!entryId) return;
   event.preventDefault();
-  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
-  const bounds = card.getBoundingClientRect();
-  const after = event.clientY >= bounds.top + bounds.height / 2;
-  card.classList.toggle('drag-before', !after);
-  card.classList.toggle('drag-after', after);
+  beginHoldDragWatch('label', row, entryId, fromIndex, event);
 });
 
-byId('list').addEventListener('drop', event => {
-  const card = event.target.closest('.card');
-  if (!card || !draggedEntryId) return;
-  event.preventDefault();
-  const sourceId = draggedEntryId;
-  const targetId = card.dataset.entryId;
-  const after = card.classList.contains('drag-after');
-  clearDragState();
-  if (sourceId !== targetId) reorderEntries(sourceId, targetId, after);
-});
-byId('list').addEventListener('dragend', clearDragState);
 byId('list').addEventListener('keydown', event => {
   const handle = event.target.closest('[data-drag-handle]');
   if (!handle || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;
@@ -1369,7 +1632,6 @@ byId('list').addEventListener('keydown', event => {
   const card = handle.closest('.card');
   if (card) moveEntry(card.dataset.entryId, event.key === 'ArrowUp' ? -1 : 1);
 });
-
 var searchInput = byId('searchInput');
 var clearSearchBtn = byId('clearSearchBtn');
 searchInput.addEventListener('input', () => {
