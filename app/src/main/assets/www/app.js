@@ -881,7 +881,9 @@ function getVisibleEntries() {
   return entries.filter(entry => {
     if (!query) return true;
     if (entry.site.toLowerCase().includes(query)) return true;
-    return entryAccounts(entry).some(account => (account.label || '').toLowerCase().includes(query));
+    return entryAccounts(entry).some(account =>
+      (account.label || '').toLowerCase().includes(query) ||
+      (account.fields || []).some(field => `${field.label || ''} ${field.value || ''}`.toLowerCase().includes(query)));
   });
 }
 
@@ -923,9 +925,12 @@ function render() {
       const accountDisplay = accountVisible ? account.password : '•'.repeat(Math.min(account.password.length, 14));
       const accountFieldsHtml = (account.fields || []).map(field => `
             <span class="detail-row ps-account-field"><span class="detail-label">${escapeHtml(field.label)}</span><span class="detail-value">${escapeHtml(field.value)}</span></span>`).join('');
+      const firstFieldValue = (account.fields && account.fields[0] && account.fields[0].value) || '';
+      const accountHeading = account.label || (firstFieldValue ? '' : `Account ${accountIndex + 1}`);
+      const showAccountHeading = accountHeading && accountHeading !== firstFieldValue;
       return `
           <div class="ps-account">
-            <div class="ps-label">${escapeHtml(account.label || `Account ${accountIndex + 1}`)}</div>${accountFieldsHtml}
+            ${showAccountHeading ? `<div class="ps-label">${escapeHtml(accountHeading)}</div>` : ''}${accountFieldsHtml}
             <div class="ps-value-row"><span class="ps-value">${escapeHtml(accountDisplay)}</span></div>
             <div class="ps-actions">
               <button class="ps-btn eye" type="button" onclick="toggleAccountPw('${escapeJs(entry.id)}', ${accountIndex})">${accountVisible ? icon('eyeOff') + ' Hide' : icon('eye') + ' Show'}</button>
@@ -1372,11 +1377,12 @@ function addAccountField(button, label = '', value = '') {
 function addAccountRow(label = '', password = '', fields = null) {
   const row = document.createElement('div');
   row.className = 'account-row';
+  row.dataset.accountLabel = label || '';
   row.innerHTML = `
     <button class="remove-field account-remove" type="button" onclick="this.closest('.account-row').remove()" title="Remove account" aria-label="Remove account">${icon('close')}</button>
-    <input class="input account-name-input" placeholder="Email / account name" value="${escapeHtml(label)}" autocomplete="off">
     <div class="account-fields-list"></div>
     <button class="add-account-label-btn" type="button" onclick="addAccountField(this)">+ Add label</button>
+    <label class="field-label account-password-label">Password</label>
     <div class="password-box account-password-box">
       <input type="password" class="password-input account-password-input" placeholder="Password for this account" value="${escapeHtml(password)}" autocomplete="off">
       <button type="button" class="eye-btn" onclick="toggleAccountPasswordVisibility(this)" title="Show / hide" aria-label="Show or hide account password">${icon('eye')}</button>
@@ -1384,8 +1390,10 @@ function addAccountRow(label = '', password = '', fields = null) {
   byId('accountsList').appendChild(row);
   const list = row.querySelector('.account-fields-list');
   const fieldsToShow = Array.isArray(fields) && fields.length
-    ? fields
-    : [{ label: 'Email', value: '' }, { label: 'Username', value: '' }];
+    ? fields.map((field, index) => (index === 0 && !field.value && label
+        ? { label: field.label || 'Field', value: label }
+        : field))
+    : [{ label: 'Email', value: label || '' }, { label: 'Username', value: '' }];
   fieldsToShow.forEach(field => addAccountFieldRow(list, field.label || '', field.value || ''));
 }
 
@@ -1418,14 +1426,17 @@ async function saveEntry() {
   const accountLabel = byId('fAccountLabel').value.trim();
   const accounts = [
     { label: accountLabel, password },
-    ...[...document.querySelectorAll('.account-row')].map(row => ({
-      label: row.querySelector('.account-name-input').value.trim(),
-      password: row.querySelector('.account-password-input').value,
-      fields: [...row.querySelectorAll('.account-field-row')].map(fieldRow => ({
+    ...[...document.querySelectorAll('.account-row')].map(row => {
+      const accountFields = [...row.querySelectorAll('.account-field-row')].map(fieldRow => ({
         label: fieldRow.querySelector('.account-field-label-input').value.trim() || 'Field',
         value: fieldRow.querySelector('.account-field-value-input').value.trim()
-      })).filter(field => field.value)
-    })).filter(account => account.password)
+      })).filter(field => field.value);
+      return {
+        label: (accountFields[0] && accountFields[0].value) || row.dataset.accountLabel || '',
+        password: row.querySelector('.account-password-input').value,
+        fields: accountFields
+      };
+    }).filter(account => account.password)
   ];
   const data = {
     site,

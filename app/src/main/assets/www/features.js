@@ -407,7 +407,7 @@ function buildTextExport(items) {
     const accounts = typeof entryAccounts === 'function' ? entryAccounts(entry) : [];
     accounts.slice(1).forEach((account, offset) => {
       const number = offset + 2;
-      if (account.label) lines.push(`  Account ${number}: ${formatFriendlyValue(account.label)}`);
+      if (account.label && !(account.fields && account.fields[0] && account.fields[0].value === account.label)) lines.push(`  Account ${number}: ${formatFriendlyValue(account.label)}`);
       lines.push(`  Account ${number} password: ${formatExportPassword(account.password)}`);
       (account.fields || []).forEach(field => {
         const fieldLabel = formatFriendlyText(field.label || 'Field').replace(/:/g, ' ');

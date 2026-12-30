@@ -491,7 +491,6 @@ html[data-theme="dark"] .btn.danger:hover{background:#991B1B}
 #fNotes{resize:none}
 .accounts-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-top:20px}
 .account-row{position:relative;display:flex;flex-direction:column;gap:8px;border:1.5px solid var(--border);border-radius:12px;padding:10px;margin-bottom:8px;background:#fff}
-.account-row .account-name-input{padding:10px 40px 10px 12px;font-size:14px}
 .account-remove{position:absolute;top:6px;right:6px;width:28px;height:28px;z-index:1}
 .account-password-box{padding:2px 2px 2px 12px}
 .account-password-box .eye-btn{width:36px;height:36px}
@@ -509,3 +508,4 @@ html[data-theme="dark"] .btn.danger:hover{background:#991B1B}
 .add-account-label-btn{width:100%;border:1.5px dashed var(--border-blue);background:var(--blue-50);color:var(--blue);font-weight:700;font-size:12.5px;padding:8px;border-radius:10px;transition:.15s}
 .add-account-label-btn:hover{background:var(--blue-light)}
 .ps-account-field{padding:7px 0}
+.account-password-label{margin-top:2px;margin-bottom:0}
