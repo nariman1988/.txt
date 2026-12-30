@@ -1045,10 +1045,6 @@ function handleAndroidBack() {
     closeDeleteConfirmation();
     return true;
   }
-  if (!byId('accountChoiceModal').classList.contains('hidden')) {
-    closeAccountChoice();
-    return true;
-  }
   if (!byId('modalOverlay').classList.contains('hidden')) {
     closeModal();
     return true;
@@ -1284,26 +1280,10 @@ async function confirmDeleteEntry() {
 
 // MODAL
 function openAdd() {
-  if (!vaultUnlocked) return;
-  if (detailEntryId) closeEntryDetails();
-  byId('accountChoiceModal').classList.remove('hidden');
+  openAddForm();
 }
 
-function closeAccountChoice() {
-  byId('accountChoiceModal').classList.add('hidden');
-}
-
-function chooseSingleAccount() {
-  closeAccountChoice();
-  openAddForm(false);
-}
-
-function chooseMultipleAccounts() {
-  closeAccountChoice();
-  openAddForm(true);
-}
-
-function openAddForm(multiple = false) {
+function openAddForm() {
   if (!vaultUnlocked) return;
   if (detailEntryId) closeEntryDetails();
   editingId = null;
@@ -1318,7 +1298,6 @@ function openAddForm(multiple = false) {
   byId('accountsList').innerHTML = '';
   addFieldRow('Email', '');
   addFieldRow('Username', '');
-  if (multiple) addAccountRow();
   updateStrength();
   byId('modalOverlay').classList.remove('hidden');
   document.body.classList.add('editing-active');
@@ -1840,9 +1819,6 @@ byId('eyeBtnForm').addEventListener('click', () => {
 });
 byId('modalOverlay').addEventListener('click', event => {
   if (event.target.id === 'modalOverlay') closeModal();
-});
-byId('accountChoiceModal').addEventListener('click', event => {
-  if (event.target.id === 'accountChoiceModal') closeAccountChoice();
 });
 byId('deleteCloseBtn').addEventListener('click', closeDeleteConfirmation);
 byId('deleteCancelBtn').addEventListener('click', closeDeleteConfirmation);
