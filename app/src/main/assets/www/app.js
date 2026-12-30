@@ -948,7 +948,7 @@ function render() {
 
     return `
     <article class="card${selectedEntryIds.has(entry.id) ? ' selected' : ''}" data-entry-id="${escapeHtml(entry.id)}" style="animation-delay:${index * 60}ms">
-      <button type="button" class="select-badge${selectedEntryIds.has(entry.id) ? ' checked' : ''}" onclick="event.stopPropagation();toggleEntrySelection('${escapeJs(entry.id)}')" aria-label="Select this card" title="Select card">✓</button>
+      <button type="button" class="select-badge${selectedEntryIds.has(entry.id) ? ' checked' : ''}" onclick="event.stopPropagation();toggleEntrySelection('${escapeJs(entry.id)}')" aria-label="Select this card" title="Select card"><svg class="select-check-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 12.5 9.8 17.8 19.5 6.2"/></svg></button>
       <div class="card-head">
         <span class="drag-handle" data-drag-handle role="button" tabindex="0" aria-label="Hold and drag to reorder ${escapeHtml(entry.site)}, or use arrow keys" title="Hold to rearrange">↕</span>
         <button class="avatar avatar-trigger" type="button" onclick="openEntryDetails('${escapeJs(entry.id)}')" aria-label="Open details for ${escapeHtml(entry.site)}" title="Open full details">${escapeHtml(initial)}</button>
