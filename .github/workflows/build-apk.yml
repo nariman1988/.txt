@@ -104,3 +104,23 @@ jobs:
           fi
           git commit -m "CI: built BlueVault-debug.apk [skip ci]"
           git push origin "HEAD:${{ github.ref_name }}"
+
+      - name: Publish GitHub Release (v1.2.2)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v1.2.2"
+          NOTES="Android release of .txt — the white & blue encrypted password vault.
+
+          **Install:** download BlueVault-debug.apk, copy it to your phone and open it (allow installs from this source). Debug-signed build for testing/sideloading.
+
+          **Highlights:** PBKDF2-SHA256 (250k iterations) + AES-256-GCM encrypted vault, everything on-device; password management with rearranging, sidebar generator and import/export; auto-lock on page hide / idle timeout."
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            if gh api "repos/${{ github.repository }}/git/ref/tags/$TAG" >/dev/null 2>&1; then
+              gh release create "$TAG" --title ".txt $TAG" --notes "$NOTES"
+            else
+              gh release create "$TAG" --target "${{ github.ref_name }}" --title ".txt $TAG" --notes "$NOTES"
+            fi
+          fi
+          gh release upload "$TAG" BlueVault-debug.apk --clobber
+          gh release view "$TAG" --json url,assets --jq '{url: .url, assets: [.assets[] | {name: .name, size: .size}]}'
