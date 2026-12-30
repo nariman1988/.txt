@@ -404,6 +404,12 @@ function buildTextExport(items) {
     const lines = [`${formatFriendlyName(entry.site)} -> ${formatExportPassword(entry.password)}`];
     if (entry.accountLabel) lines.push(`  Account: ${formatFriendlyValue(entry.accountLabel)}`);
     if (entry.url) lines.push(`  URL: ${formatFriendlyValue(entry.url)}`);
+    const accounts = typeof entryAccounts === 'function' ? entryAccounts(entry) : [];
+    accounts.slice(1).forEach((account, offset) => {
+      const number = offset + 2;
+      if (account.label) lines.push(`  Account ${number}: ${formatFriendlyValue(account.label)}`);
+      lines.push(`  Account ${number} password: ${formatExportPassword(account.password)}`);
+    });
     entry.fields.forEach(field => {
       const label = formatFriendlyText(field.label || 'Field').replace(/:/g, ' ');
       lines.push(`  ${label}: ${formatFriendlyValue(field.value)}`);
@@ -498,7 +504,17 @@ function parsePrefixTokens(prefix) {
 
 function applyTextDetail(entry, label, value) {
   const normalizedLabel = label.toLowerCase().replace(/[_-]/g, ' ').trim();
-  if (['account', 'account label', 'accountlabel', 'accounttype', 'account type', 'category'].includes(normalizedLabel)) {
+  const accountPasswordMatch = normalizedLabel.match(/^account\s+(\d+)\s+password$/);
+  const accountMatch = normalizedLabel.match(/^account\s+(\d+)$/);
+  if (accountPasswordMatch || accountMatch) {
+    const accountIndex = Number((accountPasswordMatch || accountMatch)[1]) - 1;
+    if (accountIndex >= 0 && accountIndex < 50) {
+      if (!Array.isArray(entry.accounts)) entry.accounts = [];
+      while (entry.accounts.length <= accountIndex) entry.accounts.push({ label: '', password: '' });
+      if (accountPasswordMatch) entry.accounts[accountIndex].password = value;
+      else entry.accounts[accountIndex].label = value;
+    }
+  } else if (['account', 'account label', 'accountlabel', 'accounttype', 'account type', 'category'].includes(normalizedLabel)) {
     entry.accountLabel = value;
   } else if (normalizedLabel === 'url') {
     entry.url = value;
@@ -511,11 +527,12 @@ function applyTextDetail(entry, label, value) {
 
 function isKnownTextDetailLabel(label) {
   const normalized = label.toLowerCase().replace(/[_-]/g, ' ').trim();
+  if (/^account\s+\d+(\s+password)?$/.test(normalized)) return true;
   return ['account', 'account label', 'accountlabel', 'accounttype', 'account type', 'category', 'url', 'notes', 'note', 'email', 'username', 'phone', 'phone number'].includes(normalized);
 }
 
 function makeTextEntry(site, password) {
-  return { site, accountLabel: '', url: '', password, fields: [], notes: '', updated: Date.now() };
+  return { site, accountLabel: '', url: '', password, accounts: [], fields: [], notes: '', updated: Date.now() };
 }
 
 function normalizeJsonEntries(data) {

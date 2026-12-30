@@ -21,7 +21,7 @@
 <title>.txt</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=23">
+<link rel="stylesheet" href="styles.css?v=24">
 </head>
 <body>
 
@@ -164,6 +164,13 @@
           </div>
 
           <button class="generate-btn" type="button" onclick="generatePassword()"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect fill="none" x="3" y="3" width="18" height="18" rx="3" stroke="currentColor"/><circle cx="8" cy="8" r="1.1" fill="currentColor" stroke="none"/><circle cx="16" cy="8" r="1.1" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.1" fill="currentColor" stroke="none"/><circle cx="8" cy="16" r="1.1" fill="currentColor" stroke="none"/><circle cx="16" cy="16" r="1.1" fill="currentColor" stroke="none"/></svg> Generate strong password</button>
+
+          <div class="accounts-head">
+            <label class="field-label">More accounts (optional)</label>
+            <span class="fields-hint">Extra emails & passwords under this same name</span>
+          </div>
+          <div id="accountsList"></div>
+          <button class="add-field-btn" type="button" onclick="addAccountRow()">+ Add another account</button>
 
           <div class="quick-tips">
             <strong>Tip</strong>
@@ -392,7 +399,7 @@
 <!-- TOAST -->
 <div id="toast" class="toast hidden" role="status">Copied!</div>
 
-<script src="app.js?v=22"></script>
-<script src="features.js?v=13"></script>
+<script src="app.js?v=23"></script>
+<script src="features.js?v=14"></script>
 </body>
 </html>
