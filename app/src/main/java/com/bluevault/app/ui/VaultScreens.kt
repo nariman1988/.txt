@@ -110,7 +110,7 @@ private fun BlueSwitch(
 @Composable
 private fun SettingsCard(
     modifier: Modifier = Modifier,
-    content: @Composable () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
 ) {
     Card(
         modifier = modifier.fillMaxWidth(),
