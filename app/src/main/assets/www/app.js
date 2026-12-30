@@ -931,6 +931,7 @@ function render() {
       return `
           <div class="ps-account">
             ${showAccountHeading ? `<div class="ps-label">${escapeHtml(accountHeading)}</div>` : ''}${accountFieldsHtml}
+            <div class="ps-label">Password</div>
             <div class="ps-value-row"><span class="ps-value">${escapeHtml(accountDisplay)}</span></div>
             <div class="ps-actions">
               <button class="ps-btn eye" type="button" onclick="toggleAccountPw('${escapeJs(entry.id)}', ${accountIndex})">${accountVisible ? icon('eyeOff') + ' Hide' : icon('eye') + ' Show'}</button>
@@ -1025,7 +1026,7 @@ function renderEntryDetails() {
     const toggle = accountIndex === 0
       ? `togglePw('${escapeJs(entry.id)}')`
       : `toggleAccountPw('${escapeJs(entry.id)}', ${accountIndex})`;
-    return `<section class="detail-panel detail-password-panel"><h3>${heading} <span class="strength-dot" style="background:${accountStrength.color}"></span> ${accountStrength.label}</h3>${accountFieldsHtml}<div class="ps-value-row"><span class="ps-value">${escapeHtml(accountDisplay)}</span></div><div class="ps-actions"><button class="ps-btn eye" type="button" onclick="${toggle}">${accountVisible ? icon('eyeOff') + ' Hide' : icon('eye') + ' Show'}</button><button class="ps-btn copy" type="button" onclick="copyText('${escapeJs(account.password)}')">${icon('copy')} Copy</button></div></section>`;
+    return `<section class="detail-panel detail-password-panel"><h3>${heading} <span class="strength-dot" style="background:${accountStrength.color}"></span> ${accountStrength.label}</h3>${accountFieldsHtml}${accountIndex === 0 ? '' : '<div class="ps-label">Password</div>'}<div class="ps-value-row"><span class="ps-value">${escapeHtml(accountDisplay)}</span></div><div class="ps-actions"><button class="ps-btn eye" type="button" onclick="${toggle}">${accountVisible ? icon('eyeOff') + ' Hide' : icon('eye') + ' Show'}</button><button class="ps-btn copy" type="button" onclick="copyText('${escapeJs(account.password)}')">${icon('copy')} Copy</button></div></section>`;
   }).join('');
   const date = new Date(entry.updated).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
   byId('detailTitle').textContent = entry.site;
