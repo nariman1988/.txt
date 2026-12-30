@@ -496,7 +496,7 @@ html[data-theme="dark"] .btn.danger:hover{background:#991B1B}
 .account-password-box{padding:2px 2px 2px 12px}
 .account-password-box .eye-btn{width:36px;height:36px}
 [data-theme="dark"] .account-row{background:#111C33}
-.ps-account{display:flex;flex-direction:column;gap:8px;min-width:0}
+.ps-account{display:flex;flex-direction:column;gap:12px;min-width:0}
 /* Extra-account password fields use the same font as every other input
    (the main password field keeps its monospace font). */
 .account-password-box .account-password-input{font-family:'Inter',system-ui,-apple-system,sans-serif;font-size:14px;font-weight:400}
@@ -509,5 +509,6 @@ html[data-theme="dark"] .btn.danger:hover{background:#991B1B}
 .add-account-label-btn{width:100%;border:1.5px dashed var(--border-blue);background:var(--blue-50);color:var(--blue);font-weight:700;font-size:12.5px;padding:8px;border-radius:10px;transition:.15s}
 .add-account-label-btn:hover{background:var(--blue-light)}
 .ps-account-field{padding:7px 0}
+.ps-account .ps-account-field:last-of-type{border-bottom:none}
 .account-password-label{margin-top:2px;margin-bottom:0}
 .detail-password-panel .ps-label{font-size:11px;font-weight:700;letter-spacing:.08em;color:var(--muted);text-transform:uppercase;margin:6px 0 8px}
