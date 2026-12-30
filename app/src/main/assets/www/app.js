@@ -931,11 +931,13 @@ function render() {
       return `
           <div class="ps-account">
             ${showAccountHeading ? `<div class="ps-label">${escapeHtml(accountHeading)}</div>` : ''}${accountFieldsHtml}
-            <div class="ps-label">Password</div>
-            <div class="ps-value-row"><span class="ps-value">${escapeHtml(accountDisplay)}</span></div>
-            <div class="ps-actions">
-              <button class="ps-btn eye" type="button" onclick="toggleAccountPw('${escapeJs(entry.id)}', ${accountIndex})">${accountVisible ? icon('eyeOff') + ' Hide' : icon('eye') + ' Show'}</button>
-              <button class="ps-btn copy" type="button" onclick="copyText('${escapeJs(account.password)}')">${icon('copy')} Copy</button>
+            <div class="password-side">
+              <div class="ps-label">Password</div>
+              <div class="ps-value-row"><span class="ps-value">${escapeHtml(accountDisplay)}</span></div>
+              <div class="ps-actions">
+                <button class="ps-btn eye" type="button" onclick="toggleAccountPw('${escapeJs(entry.id)}', ${accountIndex})">${accountVisible ? icon('eyeOff') + ' Hide' : icon('eye') + ' Show'}</button>
+                <button class="ps-btn copy" type="button" onclick="copyText('${escapeJs(account.password)}')">${icon('copy')} Copy</button>
+              </div>
             </div>
           </div>`;
     }).join('');
@@ -962,12 +964,14 @@ function render() {
           <span class="details-preview-head"><span>Labels &amp; details</span><span>Open tab →</span></span>
           ${fieldsHtml}
         </button>
-        <div class="password-side">
-          <div class="ps-label">Password</div>
-          <div class="ps-value-row"><span class="ps-value">${escapeHtml(displayPassword)}</span></div>
-          <div class="ps-actions">
-            <button class="ps-btn eye" type="button" onclick="togglePw('${escapeJs(entry.id)}')">${isVisible ? icon('eyeOff') + ' Hide' : icon('eye') + ' Show'}</button>
-            <button class="ps-btn copy" type="button" onclick="copyText('${escapeJs(primaryAccount.password)}')">${icon('copy')} Copy</button>
+        <div class="password-stack">
+          <div class="password-side">
+            <div class="ps-label">Password</div>
+            <div class="ps-value-row"><span class="ps-value">${escapeHtml(displayPassword)}</span></div>
+            <div class="ps-actions">
+              <button class="ps-btn eye" type="button" onclick="togglePw('${escapeJs(entry.id)}')">${isVisible ? icon('eyeOff') + ' Hide' : icon('eye') + ' Show'}</button>
+              <button class="ps-btn copy" type="button" onclick="copyText('${escapeJs(primaryAccount.password)}')">${icon('copy')} Copy</button>
+            </div>
           </div>${extraAccountsHtml}
         </div>
       </div>
