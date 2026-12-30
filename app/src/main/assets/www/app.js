@@ -1495,11 +1495,21 @@ function addAccountField(button, label = '', value = '') {
 }
 
 function addAccountRow(label = '', password = '', fields = null) {
+  const fieldsToShow = Array.isArray(fields) && fields.length
+    ? fields.map((field, index) => (index === 0 && !field.value && label
+        ? { label: field.label || 'Field', value: label }
+        : field))
+    : [{ label: 'Email', value: label || '' }, { label: 'Username', value: '' }];
+  const firstFieldValue = (fieldsToShow[0] && fieldsToShow[0].value) || '';
+  const nameValue = label && label !== firstFieldValue ? label : '';
   const row = document.createElement('div');
   row.className = 'account-row';
   row.dataset.accountLabel = label || '';
   row.innerHTML = `
-    <button class="remove-field account-remove" type="button" onclick="this.closest('.account-row').remove()" title="Remove account" aria-label="Remove account">${icon('close')}</button>
+    <div class="account-row-head">
+      <input class="input account-name-input" placeholder="Account name (optional)" value="${escapeHtml(nameValue)}" autocomplete="off">
+      <button class="remove-field account-remove" type="button" onclick="this.closest('.account-row').remove()" title="Remove account" aria-label="Remove account">${icon('close')}</button>
+    </div>
     <div class="account-fields-list"></div>
     <button class="add-account-label-btn" type="button" onclick="addAccountField(this)">+ Add label</button>
     <label class="field-label account-password-label">Password</label>
@@ -1509,11 +1519,6 @@ function addAccountRow(label = '', password = '', fields = null) {
     </div>`;
   byId('accountsList').appendChild(row);
   const list = row.querySelector('.account-fields-list');
-  const fieldsToShow = Array.isArray(fields) && fields.length
-    ? fields.map((field, index) => (index === 0 && !field.value && label
-        ? { label: field.label || 'Field', value: label }
-        : field))
-    : [{ label: 'Email', value: label || '' }, { label: 'Username', value: '' }];
   fieldsToShow.forEach(field => addAccountFieldRow(list, field.label || '', field.value || ''));
 }
 
@@ -1552,7 +1557,7 @@ async function saveEntry() {
         value: fieldRow.querySelector('.account-field-value-input').value.trim()
       })).filter(field => field.value);
       return {
-        label: (accountFields[0] && accountFields[0].value) || row.dataset.accountLabel || '',
+        label: row.querySelector('.account-name-input').value.trim() || (accountFields[0] && accountFields[0].value) || row.dataset.accountLabel || '',
         password: row.querySelector('.account-password-input').value,
         fields: accountFields
       };

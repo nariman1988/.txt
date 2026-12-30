@@ -507,7 +507,9 @@ html[data-theme="dark"] .btn.danger:hover{background:#991B1B}
 #fNotes{resize:none}
 .accounts-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-top:20px}
 .account-row{position:relative;display:flex;flex-direction:column;gap:8px;border:1.5px solid var(--border);border-radius:12px;padding:10px;margin-bottom:8px;background:#fff}
-.account-remove{position:absolute;top:6px;right:6px;width:28px;height:28px;z-index:1}
+.account-row-head{display:flex;gap:8px;align-items:center}
+.account-row-head .account-name-input{flex:1;min-width:0;padding:9px 12px;font-size:14px}
+.account-remove{flex-shrink:0}
 .account-password-box{padding:2px 2px 2px 12px}
 .account-password-box .eye-btn{width:36px;height:36px}
 [data-theme="dark"] .account-row{background:#111C33}
