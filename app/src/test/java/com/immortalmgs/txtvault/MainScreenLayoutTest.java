@@ -40,30 +40,32 @@ public class MainScreenLayoutTest {
                     View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
             root.layout(0, 0, width, height);
 
-            dump(root, "", 0);
+            StringBuilder hierarchy = new StringBuilder();
+            dump(root, hierarchy, "", 0);
             assertTrue("root must have a width", root.getWidth() == width);
             assertTrue("root must have a height", root.getHeight() == height);
+            assertTrue(hierarchy.toString(), false);
         }
     }
 
-    private static void dump(View view, String indent, int depth) {
+    private static void dump(View view, StringBuilder output, String indent, int depth) {
         if (depth > 12) return;
         ViewGroup.LayoutParams raw = view.getLayoutParams();
         String params = raw == null ? "none" : raw.width + "x" + raw.height
                 + (raw instanceof LinearLayout.LayoutParams
                 ? " weight=" + ((LinearLayout.LayoutParams) raw).weight : "");
-        System.out.println(indent + view.getClass().getSimpleName()
-                + " text=" + (view instanceof TextView ? ((TextView) view).getText() : "")
-                + " desc=" + view.getContentDescription()
-                + " visibility=" + view.getVisibility()
-                + " bounds=" + view.getLeft() + "," + view.getTop() + ","
-                + view.getRight() + "," + view.getBottom()
-                + " measured=" + view.getMeasuredWidth() + "x" + view.getMeasuredHeight()
-                + " lp=" + params);
+        output.append(indent).append(view.getClass().getSimpleName())
+                .append(" text=").append(view instanceof TextView ? ((TextView) view).getText() : "")
+                .append(" desc=").append(view.getContentDescription())
+                .append(" visibility=").append(view.getVisibility())
+                .append(" bounds=").append(view.getLeft()).append(',').append(view.getTop()).append(',')
+                .append(view.getRight()).append(',').append(view.getBottom())
+                .append(" measured=").append(view.getMeasuredWidth()).append('x')
+                .append(view.getMeasuredHeight()).append(" lp=").append(params).append('\n');
         if (view instanceof ViewGroup) {
             ViewGroup group = (ViewGroup) view;
             for (int i = 0; i < group.getChildCount(); i++) {
-                dump(group.getChildAt(i), indent + "  ", depth + 1);
+                dump(group.getChildAt(i), output, indent + "  ", depth + 1);
             }
         }
     }
