@@ -55,6 +55,15 @@ jobs:
       - name: Run native unit tests
         run: gradle --no-daemon testDebugUnitTest -PdebugVersionCode=${{ github.run_number }}
 
+      - name: Upload unit test results for layout diagnosis
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: txt-vault-layout-test-results
+          path: app/build/test-results/
+          if-no-files-found: warn
+          retention-days: 2
+
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug -PdebugVersionCode=${{ github.run_number }}
 
