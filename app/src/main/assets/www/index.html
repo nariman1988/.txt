@@ -21,7 +21,7 @@
 <title>.txt</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=37">
+<link rel="stylesheet" href="styles.css?v=38">
 </head>
 <body>
 
@@ -132,9 +132,6 @@
           <label class="field-label" for="fSite">Website / App <span>*</span></label>
           <input id="fSite" class="input big-input" placeholder="e.g. Instagram" autocomplete="off">
 
-          <label class="field-label account-label-input" for="fAccountLabel">Account label</label>
-          <input id="fAccountLabel" class="input" placeholder="Work account, Social, Games…" autocomplete="off">
-
           <label class="field-label" for="fUrl" style="margin-top:18px">Website URL</label>
           <input id="fUrl" class="input" placeholder="instagram.com" autocomplete="off">
 
@@ -152,6 +149,11 @@
         </div>
 
         <div class="form-right">
+          <div class="account-first-name">
+            <label class="field-label" for="fAccountLabel">Account name (optional)</label>
+            <input id="fAccountLabel" class="input" placeholder="Account name (optional)" autocomplete="off">
+          </div>
+
           <label class="field-label" for="fPassword">Password <span>*</span></label>
           <div class="password-box">
             <input id="fPassword" type="password" class="password-input" placeholder="••••••••" autocomplete="off">
@@ -405,7 +407,7 @@
 </div>
 <div id="toast" class="toast hidden" role="status">Copied!</div>
 
-<script src="app.js?v=33"></script>
+<script src="app.js?v=34"></script>
 <script src="features.js?v=16"></script>
 </body>
 </html>

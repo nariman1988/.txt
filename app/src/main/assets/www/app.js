@@ -1684,8 +1684,10 @@ function holdDragScrollStep(state) {
   else if (y > viewportHeight - zone) scrollDelta = speedFor((y - (viewportHeight - zone)) / zone);
   if (Math.abs(scrollDelta) < 0.15) return;
   if (scrollDelta) {
-    if (state.kind === 'label' && state.source) {
-      const scroller = state.source.closest('.detail-content, .entry-detail-tab') || state.source.parentElement;
+    if ((state.kind === 'label' || state.kind === 'formlabel') && state.source) {
+      const scroller = state.kind === 'formlabel'
+        ? (state.source.closest('.modal') || state.source.parentElement)
+        : (state.source.closest('.detail-content, .entry-detail-tab') || state.source.parentElement);
       let scrolled = false;
       if (scroller && scroller.scrollHeight > scroller.clientHeight) { scroller.scrollTop += scrollDelta; scrolled = true; }
       if (!scrolled) window.scrollBy(0, scrollDelta);
@@ -1727,7 +1729,10 @@ function positionHoldCardGap(state) {
 function positionHoldLabelGap(state) {
   const container = state.source.parentElement;
   if (!container) return;
-  const siblings = [...container.querySelectorAll('[data-label-row]')].filter(el => el !== state.source);
+  const siblingSelector = state.kind === 'formlabel'
+    ? (state.source.classList.contains('account-field-row') ? '.account-field-row' : '.field-row')
+    : '[data-label-row]';
+  const siblings = [...container.querySelectorAll(siblingSelector)].filter(el => el !== state.source);
   let targetIndex = siblings.length;
   for (let i = 0; i < siblings.length; i++) {
     const bounds = siblings[i].getBoundingClientRect();
@@ -1768,6 +1773,12 @@ function startHoldDrag(state) {
   ghost.setAttribute('aria-hidden', 'true');
   document.body.appendChild(ghost);
   state.ghost = ghost;
+  // Cloned inputs lose typed values (they live on properties, not attributes).
+  ghost.querySelectorAll('input').forEach((input, inputIndex) => {
+    const original = source.querySelectorAll('input')[inputIndex];
+    if (original) input.value = original.value;
+  });
+  if (state.kind === 'formlabel' && document.activeElement && document.activeElement.blur) document.activeElement.blur();
 
   state.placeholderPending = false;
   const placeholder = document.createElement('div');
@@ -1798,6 +1809,9 @@ function removeDragGhost() {
 
 function cancelHoldDrag(state, save) {
   cancelAnimationFrame(state.raf);
+  if (save && state.active && state.kind === 'formlabel' && state.placeholder && state.placeholder.parentElement) {
+    state.placeholder.parentElement.insertBefore(state.source, state.placeholder);
+  }
   if (state.placeholder && state.placeholder.parentElement) state.placeholder.remove();
   removeDragGhost();
   if (state.clampInfo) state.clampInfo.remove();
@@ -1924,6 +1938,25 @@ byId('detailContent').addEventListener('pointerdown', event => {
   if (!entryId) return;
   event.preventDefault();
   beginHoldDragWatch('label', row, entryId, fromIndex, event);
+});
+
+// Form label drag: press and hold a field's label box in the add/edit form
+// to rearrange the rows — first account's fields and every extra account's
+// labels alike. A plain tap still focuses the label input for typing; only
+// a steady hold turns into a drag.
+byId('fieldsList').addEventListener('pointerdown', event => {
+  if (!vaultUnlocked || entryReorderBusy || entryFieldReorderBusy) return;
+  if (!event.target.closest('.field-label-input')) return;
+  const row = event.target.closest('.field-row');
+  if (!row) return;
+  beginHoldDragWatch('formlabel', row, null, 0, event);
+});
+byId('accountsList').addEventListener('pointerdown', event => {
+  if (!vaultUnlocked || entryReorderBusy || entryFieldReorderBusy) return;
+  if (!event.target.closest('.account-field-label-input')) return;
+  const row = event.target.closest('.account-field-row');
+  if (!row) return;
+  beginHoldDragWatch('formlabel', row, null, 0, event);
 });
 
 byId('list').addEventListener('keydown', event => {

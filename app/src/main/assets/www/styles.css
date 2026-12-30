@@ -509,6 +509,9 @@ html[data-theme="dark"] .btn.danger:hover{background:#991B1B}
 .account-row{position:relative;display:flex;flex-direction:column;gap:8px;border:1.5px solid var(--border);border-radius:12px;padding:10px;margin-bottom:8px;background:#fff}
 .account-row-head{display:flex;gap:8px;align-items:center}
 .account-row-head .account-name-input{flex:1;min-width:0;padding:9px 12px;font-size:14px}
+.account-first-name{margin-bottom:18px}
+.field-label-input,.account-field-label-input{touch-action:none}
+#fieldsList .hold-drag-placeholder,.account-fields-list .hold-drag-placeholder{border-radius:10px;min-height:0}
 .account-remove{flex-shrink:0}
 .account-password-box{padding:2px 2px 2px 12px}
 .account-password-box .eye-btn{width:36px;height:36px}
