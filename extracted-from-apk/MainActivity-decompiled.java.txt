@@ -1,0 +1,461 @@
+============================== Lcom/immortalmgs/txtvault/MainActivity$1; ==============================
+package com.immortalmgs.txtvault;
+ class MainActivity$1 extends android.webkit.WebViewClient {
+    final synthetic com.immortalmgs.txtvault.MainActivity this$0;
+
+    MainActivity$1(com.immortalmgs.txtvault.MainActivity p1)
+    {
+        this.this$0 = p1;
+        return;
+    }
+
+    public void onPageFinished(android.webkit.WebView p3, String p4)
+    {
+        if (p4.startsWith("https://appassets.androidplatform.net")) {
+            p3.evaluateJavascript("document.documentElement.classList.add(\'android-app\');", 0);
+        }
+        return;
+    }
+
+    public android.webkit.WebResourceResponse shouldInterceptRequest(android.webkit.WebView p3, android.webkit.WebResourceRequest p4)
+    {
+        return com.immortalmgs.txtvault.MainActivity.-$$Nest$fgetassetLoader(this.this$0).shouldInterceptRequest(p4.getUrl());
+    }
+
+    public boolean shouldOverrideUrlLoading(android.webkit.WebView p3, android.webkit.WebResourceRequest p4)
+    {
+        return com.immortalmgs.txtvault.MainActivity.-$$Nest$mopenExternalIfNeeded(this.this$0, p4.getUrl().toString());
+    }
+
+    public boolean shouldOverrideUrlLoading(android.webkit.WebView p2, String p3)
+    {
+        return com.immortalmgs.txtvault.MainActivity.-$$Nest$mopenExternalIfNeeded(this.this$0, p3);
+    }
+}
+
+
+============================== Lcom/immortalmgs/txtvault/MainActivity$2; ==============================
+package com.immortalmgs.txtvault;
+ class MainActivity$2 extends android.webkit.WebChromeClient {
+    final synthetic com.immortalmgs.txtvault.MainActivity this$0;
+
+    MainActivity$2(com.immortalmgs.txtvault.MainActivity p1)
+    {
+        this.this$0 = p1;
+        return;
+    }
+
+    public boolean onShowFileChooser(android.webkit.WebView p5, android.webkit.ValueCallback p6, android.webkit.WebChromeClient$FileChooserParams p7)
+    {
+        if (com.immortalmgs.txtvault.MainActivity.-$$Nest$fgetimportCallback(this.this$0) != null) {
+            com.immortalmgs.txtvault.MainActivity.-$$Nest$fgetimportCallback(this.this$0).onReceiveValue(0);
+        }
+        com.immortalmgs.txtvault.MainActivity.-$$Nest$fputimportCallback(this.this$0, p6);
+        try {
+            this.this$0.startActivityForResult(p7.createIntent(), 41);
+        } catch (int v0) {
+            com.immortalmgs.txtvault.MainActivity.-$$Nest$fgetimportCallback(this.this$0).onReceiveValue(0);
+            com.immortalmgs.txtvault.MainActivity.-$$Nest$fputimportCallback(this.this$0, 0);
+            android.widget.Toast.makeText(this.this$0, "File picker unavailable", 0).show();
+        }
+        return 1;
+    }
+}
+
+
+============================== Lcom/immortalmgs/txtvault/MainActivity$3; ==============================
+package com.immortalmgs.txtvault;
+ class MainActivity$3 implements android.webkit.ValueCallback {
+    final synthetic com.immortalmgs.txtvault.MainActivity this$0;
+
+    MainActivity$3(com.immortalmgs.txtvault.MainActivity p1)
+    {
+        this.this$0 = p1;
+        return;
+    }
+
+    public bridge synthetic void onReceiveValue(Object p1)
+    {
+        this.onReceiveValue(((String) p1));
+        return;
+    }
+
+    public void onReceiveValue(String p2)
+    {
+        if ((!Boolean.parseBoolean(p2)) && (!this.this$0.isFinishing())) {
+            com.immortalmgs.txtvault.MainActivity.-$$Nest$msystemBack(this.this$0);
+        }
+        return;
+    }
+}
+
+
+============================== Lcom/immortalmgs/txtvault/MainActivity$VaultBridge$1; ==============================
+package com.immortalmgs.txtvault;
+ class MainActivity$VaultBridge$1 implements java.lang.Runnable {
+    final synthetic com.immortalmgs.txtvault.MainActivity$VaultBridge this$1;
+    final synthetic String val$content;
+    final synthetic String val$filename;
+
+    MainActivity$VaultBridge$1(com.immortalmgs.txtvault.MainActivity$VaultBridge p1, String p2, String p3)
+    {
+        this.this$1 = p1;
+        this.val$filename = p2;
+        this.val$content = p3;
+        return;
+    }
+
+    public void run()
+    {
+        com.immortalmgs.txtvault.MainActivity.-$$Nest$mlaunchSaveFile(this.this$1.this$0, this.val$filename, this.val$content);
+        return;
+    }
+}
+
+
+============================== Lcom/immortalmgs/txtvault/MainActivity$VaultBridge; ==============================
+package com.immortalmgs.txtvault;
+public class MainActivity$VaultBridge {
+    final synthetic com.immortalmgs.txtvault.MainActivity this$0;
+
+    public MainActivity$VaultBridge(com.immortalmgs.txtvault.MainActivity p1)
+    {
+        this.this$0 = p1;
+        return;
+    }
+
+    public void saveTextFile(String p3, String p4)
+    {
+        this.this$0.runOnUiThread(new com.immortalmgs.txtvault.MainActivity$VaultBridge$1(this, p3, p4));
+        return;
+    }
+}
+
+
+============================== Lcom/immortalmgs/txtvault/MainActivity; ==============================
+package com.immortalmgs.txtvault;
+public class MainActivity extends android.app.Activity {
+    private static final String APP_URL = "https://appassets.androidplatform.net/assets/www/index.html";
+    private static final String ASSET_ORIGIN = "https://appassets.androidplatform.net";
+    private static final int REQUEST_IMPORT_FILE = 41;
+    private static final int REQUEST_SAVE_FILE = 42;
+    private androidx.webkit.WebViewAssetLoader assetLoader;
+    private android.webkit.ValueCallback importCallback;
+    private String pendingSaveContent;
+    private String pendingSaveName;
+    private android.webkit.WebView webView;
+
+    static bridge synthetic androidx.webkit.WebViewAssetLoader -$$Nest$fgetassetLoader(com.immortalmgs.txtvault.MainActivity p0)
+    {
+        return p0.assetLoader;
+    }
+
+    static bridge synthetic android.webkit.ValueCallback -$$Nest$fgetimportCallback(com.immortalmgs.txtvault.MainActivity p0)
+    {
+        return p0.importCallback;
+    }
+
+    static bridge synthetic void -$$Nest$fputimportCallback(com.immortalmgs.txtvault.MainActivity p0, android.webkit.ValueCallback p1)
+    {
+        p0.importCallback = p1;
+        return;
+    }
+
+    static bridge synthetic void -$$Nest$mlaunchSaveFile(com.immortalmgs.txtvault.MainActivity p0, String p1, String p2)
+    {
+        p0.launchSaveFile(p1, p2);
+        return;
+    }
+
+    static bridge synthetic boolean -$$Nest$mopenExternalIfNeeded(com.immortalmgs.txtvault.MainActivity p0, String p1)
+    {
+        return p0.openExternalIfNeeded(p1);
+    }
+
+    static bridge synthetic void -$$Nest$msystemBack(com.immortalmgs.txtvault.MainActivity p0)
+    {
+        p0.systemBack();
+        return;
+    }
+
+    public MainActivity()
+    {
+        return;
+    }
+
+    private void clearPendingSave()
+    {
+        this.pendingSaveName = 0;
+        this.pendingSaveContent = 0;
+        return;
+    }
+
+    private void dispatchLifecycle(boolean p4)
+    {
+        if (this.webView != null) {
+            String v0_1;
+            if (!p4) {
+                v0_1 = "if (typeof handlePageHide === \'function\') { handlePageHide(); }";
+            } else {
+                v0_1 = "if (typeof vaultUnlocked !== \'undefined\' && vaultUnlocked && typeof handlePageShow === \'function\') { handlePageShow({ persisted: true }); }";
+            }
+            this.webView.evaluateJavascript(v0_1, 0);
+            return;
+        } else {
+            return;
+        }
+    }
+
+    static synthetic androidx.core.view.WindowInsetsCompat lambda$onCreate$0(android.view.View p5, androidx.core.view.WindowInsetsCompat p6)
+    {
+        androidx.core.graphics.Insets v0_2 = p6.getInsets((androidx.core.view.WindowInsetsCompat$Type.systemBars() | androidx.core.view.WindowInsetsCompat$Type.displayCutout()));
+        p5.setPadding(v0_2.left, v0_2.top, v0_2.right, v0_2.bottom);
+        return p6;
+    }
+
+    private void launchSaveFile(String p4, String p5)
+    {
+        android.content.Intent v0_1;
+        this.pendingSaveName = this.safeFileName(p4);
+        if (p5 != null) {
+            v0_1 = p5;
+        } else {
+            v0_1 = "";
+        }
+        this.pendingSaveContent = v0_1;
+        android.content.Intent v0_3 = new android.content.Intent("android.intent.action.CREATE_DOCUMENT");
+        v0_3.addCategory("android.intent.category.OPENABLE");
+        v0_3.setType("text/plain");
+        v0_3.putExtra("android.intent.extra.TITLE", this.pendingSaveName);
+        try {
+            this.startActivityForResult(v0_3, 42);
+        } catch (Exception v1) {
+            this.clearPendingSave();
+            this.notifyWeb("File picker unavailable \u2014 try again");
+        }
+        return;
+    }
+
+    private void notifyWeb(String p4)
+    {
+        if (this.webView != null) {
+            this.webView.evaluateJavascript(new StringBuilder().append("if (typeof showToast === \'function\') { showToast(").append(org.json.JSONObject.quote(p4)).append("); }").toString(), 0);
+            return;
+        } else {
+            return;
+        }
+    }
+
+    private boolean openExternalIfNeeded(String p6)
+    {
+        if (p6 != null) {
+            if ((!p6.equals("about:blank")) && (!p6.startsWith("https://appassets.androidplatform.net/assets/"))) {
+                if ((p6.startsWith("https://")) || (p6.startsWith("http://"))) {
+                    try {
+                        this.startActivity(new android.content.Intent("android.intent.action.VIEW", android.net.Uri.parse(p6)));
+                    } catch (android.content.ActivityNotFoundException v1) {
+                        android.widget.Toast.makeText(this, "No browser available", 0).show();
+                    }
+                }
+                return 1;
+            } else {
+                return 0;
+            }
+        } else {
+            return 1;
+        }
+    }
+
+    private String safeFileName(String p5)
+    {
+        String v0_1;
+        if (p5 != null) {
+            v0_1 = p5.replaceAll("[^A-Za-z0-9._-]", "_");
+        } else {
+            v0_1 = "txt-passwords.txt";
+        }
+        if (v0_1.length() == 0) {
+            v0_1 = "txt-passwords.txt";
+        }
+        if (!v0_1.toLowerCase(java.util.Locale.US).endsWith(".txt")) {
+            v0_1 = new StringBuilder().append(v0_1).append(".txt").toString();
+        }
+        return v0_1;
+    }
+
+    private void systemBack()
+    {
+        super.onBackPressed();
+        return;
+    }
+
+    private void writePendingSave(android.net.Uri p5)
+    {
+        String v0_1;
+        if (this.pendingSaveContent != null) {
+            v0_1 = this.pendingSaveContent;
+        } else {
+            v0_1 = "";
+        }
+        try {
+            Throwable v1_2 = this.getContentResolver().openOutputStream(p5);
+            try {
+                if (v1_2 == null) {
+                    throw new java.io.IOException("No output stream");
+                } else {
+                    v1_2.write(v0_1.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    v1_2.flush();
+                    this.notifyWeb("File saved locally");
+                    if (v1_2 == null) {
+                        this.clearPendingSave();
+                        return;
+                    } else {
+                        v1_2.close();
+                        this.clearPendingSave();
+                        return;
+                    }
+                }
+            } catch (Throwable v2_4) {
+                if (v1_2 != null) {
+                    try {
+                        v1_2.close();
+                    } catch (Throwable v3_1) {
+                        v2_4.addSuppressed(v3_1);
+                    }
+                }
+                throw v2_4;
+            }
+        } catch (Throwable v1) {
+            this.notifyWeb("Could not save file \u2014 try again");
+            this.clearPendingSave();
+            return;
+        } catch (Throwable v1) {
+        } catch (Throwable v1_0) {
+            this.clearPendingSave();
+            throw v1_0;
+        }
+    }
+
+    protected void onActivityResult(int p7, int p8, android.content.Intent p9)
+    {
+        super.onActivityResult(p7, p8, p9);
+        if (p7 != 41) {
+            if (p7 == 42) {
+                if ((p8 != -1) || ((p9 == null) || (p9.getData() == null))) {
+                    this.clearPendingSave();
+                    this.notifyWeb("Save canceled \u2014 use Copy text if needed");
+                } else {
+                    this.writePendingSave(p9.getData());
+                }
+            }
+            return;
+        } else {
+            android.net.Uri v0_3 = this.importCallback;
+            android.net.Uri[] v2_0 = 0;
+            this.importCallback = 0;
+            if (v0_3 != null) {
+                if ((p8 == -1) && (p9 != null)) {
+                    java.util.ArrayList v1_2 = new java.util.ArrayList();
+                    android.content.ClipData v3 = p9.getClipData();
+                    if (v3 != null) {
+                        android.net.Uri v4_0 = 0;
+                        while (v4_0 < v3.getItemCount()) {
+                            android.net.Uri v5_2 = v3.getItemAt(v4_0).getUri();
+                            if (v5_2 != null) {
+                                v1_2.add(v5_2);
+                            }
+                            v4_0++;
+                        }
+                    }
+                    if ((v1_2.isEmpty()) && (p9.getData() != null)) {
+                        v1_2.add(p9.getData());
+                    }
+                    if ((v1_2.isEmpty()) && (p9.getDataString() != null)) {
+                        v1_2.add(android.net.Uri.parse(p9.getDataString()));
+                    }
+                    if (!v1_2.isEmpty()) {
+                        android.net.Uri[] v2_2 = new android.net.Uri[0];
+                        v2_0 = ((android.net.Uri[]) v1_2.toArray(v2_2));
+                    }
+                    v0_3.onReceiveValue(v2_0);
+                    return;
+                } else {
+                    v0_3.onReceiveValue(0);
+                    return;
+                }
+            } else {
+                return;
+            }
+        }
+    }
+
+    public void onBackPressed()
+    {
+        if (this.webView != null) {
+            this.webView.evaluateJavascript("typeof handleAndroidBack === \'function\' ? handleAndroidBack() : false", new com.immortalmgs.txtvault.MainActivity$3(this));
+            return;
+        } else {
+            this.systemBack();
+            return;
+        }
+    }
+
+    protected void onCreate(android.os.Bundle p6)
+    {
+        super.onCreate(p6);
+        this.assetLoader = new androidx.webkit.WebViewAssetLoader$Builder().addPathHandler("/assets/", new androidx.webkit.WebViewAssetLoader$AssetsPathHandler(this)).build();
+        this.webView = new android.webkit.WebView(this);
+        android.webkit.WebSettings v0_4 = this.webView.getSettings();
+        v0_4.setJavaScriptEnabled(1);
+        v0_4.setDomStorageEnabled(1);
+        v0_4.setDatabaseEnabled(1);
+        v0_4.setAllowFileAccess(0);
+        v0_4.setAllowFileAccessFromFileURLs(0);
+        v0_4.setAllowUniversalAccessFromFileURLs(0);
+        v0_4.setMediaPlaybackRequiresUserGesture(1);
+        this.webView.setBackgroundColor(-1);
+        this.webView.addJavascriptInterface(new com.immortalmgs.txtvault.MainActivity$VaultBridge(this), "AndroidVault");
+        this.webView.setWebViewClient(new com.immortalmgs.txtvault.MainActivity$1(this));
+        this.webView.setWebChromeClient(new com.immortalmgs.txtvault.MainActivity$2(this));
+        android.widget.FrameLayout v1_8 = new android.widget.FrameLayout(this);
+        v1_8.setBackgroundColor(-1);
+        v1_8.addView(this.webView, new android.widget.FrameLayout$LayoutParams(-1, -1));
+        this.setContentView(v1_8);
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(v1_8, new com.immortalmgs.txtvault.MainActivity$$ExternalSyntheticLambda0());
+        androidx.core.view.ViewCompat.requestApplyInsets(v1_8);
+        this.webView.loadUrl("https://appassets.androidplatform.net/assets/www/index.html");
+        return;
+    }
+
+    protected void onDestroy()
+    {
+        if (this.importCallback != null) {
+            this.importCallback.onReceiveValue(0);
+            this.importCallback = 0;
+        }
+        this.clearPendingSave();
+        if (this.webView != null) {
+            this.webView.removeJavascriptInterface("AndroidVault");
+            this.webView.destroy();
+            this.webView = 0;
+        }
+        super.onDestroy();
+        return;
+    }
+
+    protected void onPause()
+    {
+        this.dispatchLifecycle(0);
+        super.onPause();
+        return;
+    }
+
+    protected void onResume()
+    {
+        super.onResume();
+        this.dispatchLifecycle(1);
+        return;
+    }
+}
+
+

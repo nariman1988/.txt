@@ -1,0 +1,106 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - arena/**
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Use preinstalled Android SDK
+        run: |
+          SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "$SDK_DIR/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "$SDK_DIR/platform-tools" >> "$GITHUB_PATH"
+          echo "SDK at $SDK_DIR"
+          ls "$SDK_DIR/platforms" || true
+          ls "$SDK_DIR/build-tools" || true
+          ls "$SDK_DIR/cmdline-tools/latest/bin" || true
+
+      - name: Install Android SDK packages (platform 35)
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Generate Gradle wrapper
+        run: gradle wrapper --gradle-version 8.9 --distribution-type bin
+
+      - name: Build debug APK
+        run: |
+          set +e
+          ./gradlew assembleDebug --stacktrace 2>&1 | tee build.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            grep -E "^e: |error:|FAILED|What went wrong" -A 6 build.log | head -n 120 > errors.txt || true
+            while IFS= read -r line; do
+              [ -n "$line" ] && echo "::error title=Build::$line"
+            done < errors.txt
+            { echo '## Build errors'; cat errors.txt; } >> "$GITHUB_STEP_SUMMARY" || true
+            exit "$status"
+          fi
+
+      - name: Prepare APK artifact
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk BlueVault-debug.apk
+          sed -i '/\.apk/d; /\.aab/d' .gitignore || true
+          ls -lh BlueVault-debug.apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: bluevault-apk
+          path: BlueVault-debug.apk
+          if-no-files-found: error
+
+  publish:
+    name: Commit APK to branch
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+
+      - name: Download built APK
+        uses: actions/download-artifact@v4
+        with:
+          name: bluevault-apk
+
+      - name: Commit APK ([skip ci])
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -f BlueVault-debug.apk
+          if git diff --cached --quiet; then
+            echo "APK unchanged, nothing to commit"
+            exit 0
+          fi
+          git commit -m "CI: built BlueVault-debug.apk [skip ci]"
+          git push origin "HEAD:${{ github.ref_name }}"
