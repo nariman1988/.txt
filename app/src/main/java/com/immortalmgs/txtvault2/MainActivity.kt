@@ -1,4 +1,4 @@
-package com.immortalmgs.txtvault
+package com.immortalmgs.txtvault2
 
 import android.app.Activity
 import android.content.ActivityNotFoundException
@@ -38,7 +38,8 @@ import java.util.Locale
  *  - Android back-button delegation to the web UI (`handleAndroidBack()`),
  *  - page hide/show lifecycle hooks so the web vault can auto-lock.
  *
- * Reconstructed in Kotlin from the shipped APK (v1.2.2, versionCode 27);
+ * Reconstructed in Kotlin from the shipped APK (v1.2.2, versionCode 27).
+ * Since v1.2.4 the app identity is com.immortalmgs.txtvault2 (see build.gradle.kts);
  * behavior matches the decompiled original. See decompiled/ for dumps.
  */
 class MainActivity : Activity() {

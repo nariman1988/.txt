@@ -1379,8 +1379,7 @@ byId('list').addEventListener('click', event => {
 // floating preview under the finger, a gap shows the landing spot, and the
 // list auto-scrolls near the top/bottom edge. Release to drop.
 const HOLD_DRAG_DELAY = 350;
-const EDGE_SCROLL_ZONE = 72;
-const EDGE_SCROLL_MAX = 14;
+const EDGE_SCROLL_MAX = 16; // px per frame at the very edge
 
 let holdDrag = null;
 
@@ -1397,10 +1396,16 @@ function holdDragIndexFromY(clientY, siblings) {
 }
 
 function holdDragScrollStep(state) {
-  const delta = state.lastclientY;
+  // Edge scrolling starts gently as soon as the finger enters the top/bottom
+  // third of the screen and speeds up the closer it gets to the edge.
+  const viewportHeight = window.innerHeight || 600;
+  const zone = Math.max(96, Math.round(viewportHeight * 0.32));
+  const y = state.lastclientY;
+  const speedFor = penetration => EDGE_SCROLL_MAX * Math.pow(Math.min(Math.max(penetration, 0), 1), 1.6);
   let scrollDelta = 0;
-  if (delta < EDGE_SCROLL_ZONE) scrollDelta = -(EDGE_SCROLL_ZONE - delta) / EDGE_SCROLL_ZONE * EDGE_SCROLL_MAX;
-  else if (window.innerHeight - delta < EDGE_SCROLL_ZONE) scrollDelta = (EDGE_SCROLL_ZONE - (window.innerHeight - delta)) / EDGE_SCROLL_ZONE * EDGE_SCROLL_MAX;
+  if (y < zone) scrollDelta = -speedFor((zone - y) / zone);
+  else if (y > viewportHeight - zone) scrollDelta = speedFor((y - (viewportHeight - zone)) / zone);
+  if (Math.abs(scrollDelta) < 0.15) return;
   if (scrollDelta) {
     if (state.kind === 'label' && state.source) {
       const scroller = state.source.closest('.detail-content, .entry-detail-tab') || state.source.parentElement;
@@ -1423,7 +1428,7 @@ function holdDragAnimationLoop() {
 
 function updateHoldDragPosition(state) {
   const rect = state.sourceRect;
-  state.ghost.style.transform = `translate(${state.lastclientX - rect.width * state.scale / 2}px, ${state.lastclientY - rect.height * state.scale / 2 - 6}px) scale(${state.scale})`;
+  state.ghost.style.transform = `translate(${state.lastclientX - rect.width / 2}px, ${state.lastclientY - rect.height / 2 - 6}px) scale(${state.scale})`;
   state.clampInfo.style.transform = `translate(${state.lastclientX - state.clampInfo.offsetWidth / 2}px, ${state.lastclientY - 34}px)`;
   if (state.kind === 'card') {
     positionHoldCardGap(state);
@@ -1466,16 +1471,23 @@ function startHoldDrag(state) {
   const rect = source.getBoundingClientRect();
   state.rect = rect;
   state.sourceRect = rect;
-  state.scale = state.kind === 'card' ? 0.78 : 1;
+  state.scale = state.kind === 'card' ? 0.5 : 1;
   state.lastclientX = state.startX;
   state.lastclientY = state.startY;
   state.lastScrollY = window.scrollY;
 
   const ghost = source.cloneNode(true);
   ghost.classList.add(state.kind === 'card' ? 'hold-drag-ghost-card' : 'hold-drag-ghost-label');
+  // The clone inherits the card entrance animation (fadeUp, fill-forwards) and
+  // its transform transition; left in place they override the JS transform and
+  // the floating card would freeze instead of following the finger.
+  ghost.removeAttribute('id');
+  ghost.querySelectorAll('[id]').forEach(el => el.removeAttribute('id'));
   ghost.style.width = rect.width + 'px';
   ghost.style.height = rect.height + 'px';
-  if (state.kind === 'card') { ghost.style.width = rect.width + 'px'; }
+  ghost.style.removeProperty('animation-delay');
+  ghost.style.animation = 'none';
+  ghost.style.transition = 'none';
   ghost.setAttribute('aria-hidden', 'true');
   document.body.appendChild(ghost);
   state.ghost = ghost;
@@ -1489,7 +1501,7 @@ function startHoldDrag(state) {
   state.placeholder = placeholder;
 
   const clampInfo = document.createElement('div');
-  clampInfo.className = 'hold-drag-clamp-info hidden';
+  clampInfo.className = 'hold-drag-clamp-info';
   clampInfo.textContent = state.kind === 'card' ? 'Release to drop' : 'Release to drop label';
   document.body.appendChild(clampInfo);
   state.clampInfo = clampInfo;
@@ -1521,6 +1533,7 @@ function cancelHoldDrag(state, save) {
   document.removeEventListener('pointermove', onHoldDragMove, true);
   document.removeEventListener('pointerup', onHoldDragUp, true);
   document.removeEventListener('pointercancel', onHoldDragCancel, true);
+  document.removeEventListener('touchmove', onHoldDragTouchMove, true);
 
   if (save && state.active) {
     if (state.kind === 'card') {
@@ -1544,6 +1557,11 @@ function cancelHoldDrag(state, save) {
     if (state.kind === 'card') render();
     else if (state.kind === 'label' && state.entryId) renderEntryDetails();
   }
+}
+
+function onHoldDragTouchMove(event) {
+  const state = holdDrag;
+  if (state && state.active) event.preventDefault();
 }
 
 function onHoldDragMove(event) {
@@ -1579,6 +1597,7 @@ function cancelPendingHoldDrag(state) {
   document.removeEventListener('pointermove', onHoldDragMove, true);
   document.removeEventListener('pointerup', onHoldDragUp, true);
   document.removeEventListener('pointercancel', onHoldDragCancel, true);
+  document.removeEventListener('touchmove', onHoldDragTouchMove, true);
   if (holdDrag === state) holdDrag = null;
 }
 
@@ -1593,18 +1612,21 @@ function beginHoldDragWatch(kind, source, entryId, fromIndex, event) {
   document.addEventListener('pointermove', onHoldDragMove, true);
   document.addEventListener('pointerup', onHoldDragUp, true);
   document.addEventListener('pointercancel', onHoldDragCancel, true);
+  document.addEventListener('touchmove', onHoldDragTouchMove, { capture: true, passive: false });
   state.timer = setTimeout(() => {
     if (holdDrag !== state || state.active) return;
     startHoldDrag(state);
   }, HOLD_DRAG_DELAY);
 }
 
-// Card drag: press and hold the ↕ handle.
+// Card drag: press and hold anywhere on the card (or its ↕ handle).
+// Buttons/links/inputs keep their normal behaviour; a quick move scrolls the
+// page as usual, only a steady hold turns into a drag.
 byId('list').addEventListener('pointerdown', event => {
-  const handle = event.target.closest('[data-drag-handle]');
-  if (!handle || !vaultUnlocked || entryReorderBusy) return;
-  const card = handle.closest('.card');
+  if (!vaultUnlocked || entryReorderBusy) return;
+  const card = event.target.closest('.card');
   if (!card) return;
+  if (event.target.closest('button, a, input, textarea, select')) return;
   const visible = getVisibleEntries();
   const fromIndex = visible.findIndex(item => item.id === card.dataset.entryId);
   if (fromIndex < 0) return;

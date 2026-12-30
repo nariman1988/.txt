@@ -116,18 +116,18 @@ jobs:
           git commit -m "CI: built BlueVault-release.apk [skip ci]"
           git push origin "HEAD:${{ github.ref_name }}"
 
-      - name: Publish GitHub Release (v1.2.3)
+      - name: Publish GitHub Release (v1.2.4)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="v1.2.3"
+          TAG="v1.2.4"
           NOTES="Android release of .txt — the white & blue encrypted password vault.
 
-          **Install:** download BlueVault-release.apk, copy it to your phone and open it (allow installs from this source). This build is signed with the stable release key, so future updates install over the old app normally.
+          **Install:** download BlueVault-release.apk, copy it to your phone and open it (allow installs from this source). Nothing needs to be deleted first.
 
-          **Upgrading from an older build:** older builds were each signed with a different debug key, so Android may show 'App not installed as package conflicts with an existing package'. If that happens: export a backup from the old app first, uninstall the old .txt, install this build, then import your backup. This one-time step comes from the signing change; after it, updates work normally.
+          **Coming from an older .txt:** older builds were each signed with a different one-time debug key, and Android can never install a differently-signed build over them. So this release uses a new app identity: it installs *beside* the old app with no conflict and no data loss. To move over: (1) in the old app, use the sidebar **Export passwords** and save a backup; (2) install this APK; (3) open the new .txt, create your master password, then sidebar **Import passwords** and pick the backup; (4) check your passwords are there, then delete the old .txt if you like. From now on, updates always install over this app normally (same identity + same signing key every time) — no more conflicts, no more repeated migration.
 
-          **Highlights:** PBKDF2-SHA256 (250k iterations) + AES-256-GCM encrypted vault, everything on-device; password management with hold-to-drag rearranging, sidebar generator and import/export; auto-lock on page hide / idle timeout."
+          **Highlights:** PBKDF2-SHA256 (250k iterations) + AES-256-GCM encrypted vault, everything on-device; hold a card to drag it at half size under your finger with faster-as-you-go edge scrolling; password management, sidebar generator and import/export; auto-lock on page hide / idle timeout."
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             if gh api "repos/${{ github.repository }}/git/ref/tags/$TAG" >/dev/null 2>&1; then
               gh release create "$TAG" --title ".txt $TAG" --notes "$NOTES"

@@ -15,7 +15,7 @@ This project was reconstructed from `app-debug (10).apk` (v1.2.2, versionCode 27
 | APK part | Recovered to |
 |---|---|
 | `assets/www/index.html`, `app.js`, `features.js`, `styles.css` | `app/src/main/assets/www/` (verbatim) |
-| `classes3.dex` → `MainActivity` + `VaultBridge` | `app/src/main/java/com/immortalmgs/txtvault/MainActivity.kt` (rewritten in Kotlin, same behavior) |
+| `classes3.dex` → `MainActivity` + `VaultBridge` | `app/src/main/java/com/immortalmgs/txtvault2/MainActivity.kt` (rewritten in Kotlin, same behavior) |
 | Binary `AndroidManifest.xml` | `app/src/main/AndroidManifest.xml` (decoded) |
 | `res/mipmap-*/ic_launcher.png` | `app/src/main/res/mipmap-*/ic_launcher.png` |
 | DEX dump of the original shell | `decompiled/MainActivity-decompiled.java.txt`, `decompiled/analysis.txt` |
@@ -89,7 +89,7 @@ app/src/main/
 │   ├── app.js                  # crypto, vault state, UI logic
 │   ├── features.js             # sidebar, generator, import/export
 │   └── styles.css              # white & blue theme
-├── java/com/immortalmgs/txtvault/
+├── java/com/immortalmgs/txtvault2/
 │   └── MainActivity.kt         # Kotlin WebView shell + AndroidVault bridge
 └── res/                        # launcher icons, strings (.txt), themes
 decompiled/                     # reference dumps from the original APK
