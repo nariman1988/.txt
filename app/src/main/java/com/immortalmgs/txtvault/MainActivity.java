@@ -658,8 +658,8 @@ public class MainActivity extends AppCompatActivity {
         LinearLayout content = NativeUi.column(this);
         LinearLayout head = NativeUi.row(this);
         head.addView(heading(".txt", 27));
-        head.addView(new View(this), new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        // Keep the flexible spacer from expanding the sidebar header vertically.
+        head.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
         ImageButton close = NativeUi.iconButton(this, R.drawable.ic_close, NativeUi.blue(this, dark),
                 "Close sidebar", 38, true, dark);
         close.setBackground(NativeUi.pill(this, NativeUi.blueSurface(this, dark),

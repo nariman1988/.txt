@@ -1,10 +1,13 @@
 package com.immortalmgs.txtvault;
 
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 import android.app.Activity;
+import android.util.DisplayMetrics;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -23,13 +26,25 @@ import java.util.HashSet;
 @Config(sdk = 34)
 public class MainScreenLayoutTest {
     @Test
-    public void mainScreenMeasuresAtPhoneSize() {
+    public void narrowMainScreenKeepsHeaderAndContentVisible() {
+        verifyLayout(1080, 2400, 3);
+    }
+
+    @Test
+    public void wideMainScreenKeepsHeaderAndContentVisible() {
+        verifyLayout(1600, 1200, 1);
+    }
+
+    private static void verifyLayout(int width, int height, float density) {
         try (ActivityController<Activity> controller = Robolectric.buildActivity(Activity.class)) {
             Activity activity = controller.get();
             activity.setTheme(androidx.appcompat.R.style.Theme_AppCompat);
             controller.setup();
-            int width = 1080;
-            int height = 2400;
+            DisplayMetrics metrics = activity.getResources().getDisplayMetrics();
+            metrics.widthPixels = width;
+            metrics.heightPixels = height;
+            metrics.density = density;
+            metrics.densityDpi = Math.round(160 * density);
 
             MainScreen screen = new MainScreen(activity, true, true, new ArrayList<>(),
                     new HashSet<>(), "", new NoOpEntryListener(), new NoOpListener());
@@ -42,10 +57,88 @@ public class MainScreenLayoutTest {
 
             StringBuilder hierarchy = new StringBuilder();
             dump(root, hierarchy, "", 0);
-            assertTrue("root must have a width", root.getWidth() == width);
-            assertTrue("root must have a height", root.getHeight() == height);
-            assertTrue(hierarchy.toString(), false);
+            View menu = findDescription(root, "Open sidebar");
+            View lock = findDescription(root, "Lock vault");
+            View add = findDescription(root, "Add password");
+            EditText search = findHint(root, "Search website / app…");
+            TextView title = findText(root, "All Passwords");
+            TextView count = findText(root, "0 saved");
+            assertNotNull("menu", menu);
+            assertNotNull("lock", lock);
+            assertNotNull("add", add);
+            assertNotNull("search", search);
+            assertNotNull("title", title);
+            assertNotNull("count", count);
+
+            assertTrue(hierarchy.toString(), root.getWidth() == width);
+            assertTrue(hierarchy.toString(), root.getHeight() == height);
+            assertTrue(hierarchy.toString(), menu.getMeasuredHeight() > 0);
+            assertTrue(hierarchy.toString(), lock.getMeasuredHeight() > 0);
+            assertTrue(hierarchy.toString(), add.getMeasuredHeight() > 0);
+            assertTrue(hierarchy.toString(), search.getMeasuredHeight() > 0);
+            assertTrue(hierarchy.toString(), title.getMeasuredHeight() > 0);
+            assertTrue(hierarchy.toString(), count.getMeasuredHeight() > 0);
+            assertTrue(hierarchy.toString(),
+                    ((View) menu.getParent()).getMeasuredHeight() < height / 2);
+            assertNoExpandingSpacer(root, hierarchy);
         }
+    }
+
+    private static void assertNoExpandingSpacer(View view, StringBuilder hierarchy) {
+        ViewGroup.LayoutParams raw = view.getLayoutParams();
+        if (view.getClass() == View.class && raw instanceof LinearLayout.LayoutParams) {
+            LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) raw;
+            assertTrue(hierarchy.toString(), !(params.width == 0
+                    && params.height == ViewGroup.LayoutParams.WRAP_CONTENT && params.weight > 0));
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                assertNoExpandingSpacer(group.getChildAt(i), hierarchy);
+            }
+        }
+    }
+
+    private static View findDescription(View view, String description) {
+        CharSequence actual = view.getContentDescription();
+        if (actual != null && description.contentEquals(actual)) return view;
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                View found = findDescription(group.getChildAt(i), description);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    private static EditText findHint(View view, String hint) {
+        if (view instanceof EditText && ((EditText) view).getHint() != null
+                && hint.contentEquals(((EditText) view).getHint())) {
+            return (EditText) view;
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                EditText found = findHint(group.getChildAt(i), hint);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    private static TextView findText(View view, String text) {
+        if (view instanceof TextView && text.contentEquals(((TextView) view).getText())) {
+            return (TextView) view;
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                TextView found = findText(group.getChildAt(i), text);
+                if (found != null) return found;
+            }
+        }
+        return null;
     }
 
     private static void dump(View view, StringBuilder output, String indent, int depth) {

@@ -55,23 +55,6 @@ jobs:
       - name: Run native unit tests
         run: gradle --no-daemon testDebugUnitTest -PdebugVersionCode=${{ github.run_number }}
 
-      - name: Emit layout hierarchy annotations
-        if: always()
-        run: |
-          python3 - <<'PY'
-          import glob
-          import xml.etree.ElementTree as ET
-          lines = []
-          for path in glob.glob('app/build/test-results/testDebugUnitTest/*.xml'):
-              root = ET.parse(path).getroot()
-              for node in root.iter():
-                  if node.tag in ('failure', 'error', 'system-out') and node.text:
-                      lines.extend(line for line in node.text.splitlines() if 'bounds=' in line)
-          message = ' | '.join(lines)
-          message = message.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
-          print(f'::error file=layout,line=1::{message}')
-          PY
-
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug -PdebugVersionCode=${{ github.run_number }}
 

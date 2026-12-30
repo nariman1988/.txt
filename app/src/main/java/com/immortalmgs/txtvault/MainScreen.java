@@ -261,8 +261,8 @@ final class MainScreen {
                 NativeUi.dp(context, 44)));
 
         if (narrow) {
-            controls.addView(new View(context), new LinearLayout.LayoutParams(0,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            // A plain View with WRAP_CONTENT height can consume the row's full height.
+            controls.addView(new View(context), new LinearLayout.LayoutParams(0, 1, 1));
         } else {
             controls.addView(horizontalSpace(context, 8));
             controls.addView(heading(context, dark, ".txt", 20));
