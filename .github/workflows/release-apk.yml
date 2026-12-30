@@ -1,0 +1,47 @@
+name: Release APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag (e.g. v1.2.2)
+        required: true
+        default: v1.2.2
+      ref:
+        description: Branch/ref containing the committed BlueVault-debug.apk
+        required: true
+        default: arena/999d587c-txt
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout (with built APK)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Verify APK
+        run: |
+          ls -lh BlueVault-debug.apk
+          sha256sum BlueVault-debug.apk
+
+      - name: Create release if needed, then upload APK
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ inputs.tag }}"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" \
+              --title ".txt $TAG" \
+              --notes "Android release of .txt — the white & blue encrypted password vault.
+
+          **Install:** download \`BlueVault-debug.apk\`, copy it to your phone and open it (allow installs from this source). Debug-signed build for testing/sideloading.
+
+          **Highlights:** PBKDF2-SHA256 (250k iterations) + AES-256-GCM encrypted vault, everything on-device; password management with rearranging, sidebar generator and import/export; auto-lock on page hide / idle timeout."
+          fi
+          gh release upload "$TAG" BlueVault-debug.apk --clobber
+          gh release view "$TAG" --json url,assets --jq '{url: .url, assets: [.assets[] | {name: .name, size: .size}]}'
