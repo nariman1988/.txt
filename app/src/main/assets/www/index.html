@@ -236,7 +236,7 @@
         <option value="strong">Strong</option>
       </select>
       <button class="sidebar-item sidebar-generate-btn" id="sidebarGeneratePasswordBtn" type="button">Generate password</button>
-      <p class="sidebar-generator-hint">Optional. If you add one, part of it is mixed into the password and it fills Website / App. Leave it empty for a fully random password.</p>
+      <p class="sidebar-generator-hint">Optional. If you add one, it becomes the main layout of the password (only a few letters are swapped for numbers/signs) and fills Website / App. Leave it empty for a fully random password.</p>
       <p class="auth-error hidden" id="sidebarGeneratorError" role="alert"></p>
       <div id="sidebarGeneratedPasswordWrap" class="hidden" aria-live="polite">
         <label class="field-label" for="sidebarGeneratedPassword">Generated password</label>
@@ -393,6 +393,6 @@
 <div id="toast" class="toast hidden" role="status">Copied!</div>
 
 <script src="app.js?v=22"></script>
-<script src="features.js?v=12"></script>
+<script src="features.js?v=13"></script>
 </body>
 </html>

@@ -85,15 +85,11 @@ function sidebarRandomCharacters(length, characters) {
   return result;
 }
 
-function generateReferencePassword(reference, presetName = 'good') {
-  const preset = SIDEBAR_PASSWORD_PRESETS[presetName] || SIDEBAR_PASSWORD_PRESETS.good;
-  const cleanReference = String(reference || '').trim().replace(/[^A-Za-z0-9]/g, '');
-  // Slight length jitter (-1..+1) so every tap produces a differently-shaped password.
+function generateRandomPassword(preset) {
+  // Fully random fallback, used only when no reference was entered.
   const length = Math.max(6, preset.length + cryptoRandomInt(3) - 1);
   const lower = 'abcdefghijkmnpqrstuvwxyz';
   const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
-
-  // Start fully random — never a repeated word pattern.
   const chars = Array.from({ length }, () => randomPickChar(lower));
   const usedPositions = new Set();
   const pickPosition = () => {
@@ -104,16 +100,6 @@ function generateReferencePassword(reference, presetName = 'good') {
     return position;
   };
 
-  // Mix in reference characters at random positions (reference is optional).
-  if (cleanReference) {
-    const referenceChars = cleanReference.split('');
-    const count = Math.min(cleanReference.length, Math.max(1, Math.ceil(length * 0.5)));
-    const pool = [];
-    while (pool.length < count) pool.push(...cryptoShuffle([...referenceChars]));
-    for (let i = 0; i < count; i++) chars[pickPosition()] = pool[i];
-  }
-
-  // Leet substitutions at random positions.
   const replacements = { a: '@', e: '3', i: '1', o: '0', s: '$' };
   let remaining = preset.substitutions;
   if (remaining > 0) {
@@ -126,7 +112,6 @@ function generateReferencePassword(reference, presetName = 'good') {
     }
   }
 
-  // Digits and symbols at random positions (interleaved, not a fixed suffix).
   for (let i = 0; i < preset.digits; i++) chars[pickPosition()] = randomPickChar('0123456789');
   for (let i = 0; i < preset.symbols; i++) chars[pickPosition()] = randomPickChar('@#$%&*');
 
@@ -136,6 +121,63 @@ function generateReferencePassword(reference, presetName = 'good') {
   }
 
   return cryptoShuffle(chars).join('');
+}
+
+function generateReferencePassword(reference, presetName = 'good') {
+  const preset = SIDEBAR_PASSWORD_PRESETS[presetName] || SIDEBAR_PASSWORD_PRESETS.good;
+  const cleanReference = String(reference || '').trim().replace(/[^A-Za-z0-9]/g, '');
+  if (!cleanReference) return generateRandomPassword(preset);
+
+  // Keep the reference as the recognizable main layout: repeat it to fill the
+  // word part (same letters, same order), then swap a few randomly chosen
+  // letters for numbers/signs (a->@, e->3, i->1, o->0, s->$). The preset's
+  // digits and symbols are appended at the end. The word part itself is
+  // never shuffled or scrambled, so the result still looks like the reference.
+  const suffixLength = preset.digits + preset.symbols;
+  const baseLength = Math.max(1, preset.length - suffixLength);
+  let base = cleanReference;
+  while (base.length < baseLength) base += cleanReference;
+  base = base.slice(0, baseLength);
+  base = preset.capitalize
+    ? base.charAt(0).toUpperCase() + base.slice(1).toLowerCase()
+    : base.toLowerCase();
+  const chars = [...base];
+
+  const replacements = { a: '@', e: '3', i: '1', o: '0', s: '$' };
+  const candidates = cryptoShuffle(
+    chars.map((character, index) => index).filter(index => replacements[chars[index].toLowerCase()])
+  );
+  const maxSubstitutions = Math.min(preset.substitutions, candidates.length);
+  // A few substitutions, with a random count/positions on every tap.
+  const substitutionCount = maxSubstitutions ? 1 + cryptoRandomInt(maxSubstitutions) : 0;
+  for (let i = 0; i < substitutionCount; i++) {
+    const position = candidates[i];
+    chars[position] = replacements[chars[position].toLowerCase()];
+  }
+
+  // Numeric-only references still get the letter variety promised by the preset.
+  const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const lower = 'abcdefghijkmnpqrstuvwxyz';
+  if (preset.capitalize) {
+    let upperPosition = -1;
+    if (!chars.some(character => /[A-Z]/.test(character))) {
+      upperPosition = cryptoRandomInt(chars.length);
+      chars[upperPosition] = randomPickChar(upper);
+    }
+    if (!chars.some(character => /[a-z]/.test(character))) {
+      let lowerPosition = cryptoRandomInt(chars.length);
+      if (chars.length > 1) {
+        while (lowerPosition === upperPosition) lowerPosition = cryptoRandomInt(chars.length);
+      }
+      chars[lowerPosition] = randomPickChar(lower);
+    }
+  }
+
+  const suffix = cryptoShuffle([
+    ...sidebarRandomCharacters(preset.digits, '23456789'),
+    ...sidebarRandomCharacters(preset.symbols, '@#$%&*')
+  ]);
+  return chars.join('') + suffix.join('');
 }
 
 function generateSidebarPassword() {
