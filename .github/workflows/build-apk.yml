@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: read
+  issues: write
 
 jobs:
   build-debug-apk:
@@ -63,6 +64,27 @@ jobs:
           path: app/build/test-results/
           if-no-files-found: warn
           retention-days: 2
+
+      - name: Report layout hierarchy on the pull request
+        if: always() && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          python3 - <<'PY'
+          import glob
+          import xml.etree.ElementTree as ET
+          chunks = []
+          for path in glob.glob('app/build/test-results/testDebugUnitTest/*.xml'):
+              root = ET.parse(path).getroot()
+              for case in root.iter('testcase'):
+                  for node in case:
+                      if node.tag in ('failure', 'error', 'system-out') and node.text:
+                          chunks.append(node.text)
+          with open('/tmp/txt-layout-comment.md', 'w') as output:
+              output.write('```text\n' + '\n'.join(chunks) + '\n```')
+          PY
+          gh issue comment "$PR_NUMBER" --repo nariman1988/.txt --body-file /tmp/txt-layout-comment.md
 
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug -PdebugVersionCode=${{ github.run_number }}
