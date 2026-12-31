@@ -2,10 +2,16 @@ package com.immortalmgs.txtvault2
 
 import android.app.Activity
 import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.DialogInterface
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
+import android.hardware.biometrics.BiometricManager
+import android.hardware.biometrics.BiometricPrompt
+import android.os.Build
 import android.os.Bundle
+import android.os.CancellationSignal
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.ValueCallback
@@ -14,7 +20,16 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
+import android.security.keystore.KeyProperties
+import android.util.Base64
 import android.widget.Toast
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.WebViewAssetLoader
@@ -50,12 +65,37 @@ class MainActivity : Activity() {
     private var importCallback: ValueCallback<Array<Uri>>? = null
     private var pendingSaveName: String? = null
     private var pendingSaveContent: String? = null
+    private var pendingEnrollPassword: String? = null
+    private var pendingSealedCiphertext: ByteArray? = null
+    private var pendingFingerprintPurpose: String = ""
+    private var fingerprintFinished = true
 
     /** JavaScript bridge exposed to the web vault as `window.AndroidVault`. */
     inner class VaultBridge {
         @android.webkit.JavascriptInterface
         fun saveTextFile(filename: String?, content: String?) {
             runOnUiThread { launchSaveFile(filename, content) }
+        }
+
+        @android.webkit.JavascriptInterface
+        fun biometricAvailable(): Boolean = this@MainActivity.isBiometricAvailable()
+
+        @android.webkit.JavascriptInterface
+        fun hasFingerprintUnlock(): Boolean = this@MainActivity.hasSealedFingerprintCredential()
+
+        @android.webkit.JavascriptInterface
+        fun enrollFingerprint(password: String?) {
+            runOnUiThread { this@MainActivity.startFingerprintEnroll(password) }
+        }
+
+        @android.webkit.JavascriptInterface
+        fun unlockWithFingerprint() {
+            runOnUiThread { this@MainActivity.startFingerprintUnlock() }
+        }
+
+        @android.webkit.JavascriptInterface
+        fun setFingerprintEnabled(enabled: Boolean) {
+            runOnUiThread { if (!enabled) this@MainActivity.clearFingerprintCredential() }
         }
 
         /** Optional vault setting: block screenshots/screen recording and
@@ -230,6 +270,200 @@ class MainActivity : Activity() {
         }
     }
 
+    // ------------------------------------------------------------- fingerprint
+    // The master password is sealed once (AES-256-GCM) under an
+    // AndroidKeyStore key that requires a strong biometric for every
+    // use and is invalidated if a new fingerprint is enrolled. The
+    // sealed bytes live in private SharedPreferences; plaintext only
+    // exists in memory during enroll/unlock. Requires Android 11+
+    // (API 30) for the auth-bound key parameters, so older phones
+    // simply never see the option (password unlock always works).
+
+    private fun fingerprintPrefs() =
+        getSharedPreferences(FINGERPRINT_PREFS, Context.MODE_PRIVATE)
+
+    private fun isBiometricAvailable(): Boolean {
+        if (Build.VERSION.SDK_INT < 30) return false
+        val manager = getSystemService(BiometricManager::class.java) ?: return false
+        return manager.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) ==
+            BiometricManager.BIOMETRIC_SUCCESS
+    }
+
+    private fun hasSealedFingerprintCredential(): Boolean {
+        if (Build.VERSION.SDK_INT < 30) return false
+        return try {
+            val prefs = fingerprintPrefs()
+            val keyStore = KeyStore.getInstance("AndroidKeyStore")
+            keyStore.load(null)
+            prefs.contains("iv") && prefs.contains("ciphertext") &&
+                keyStore.containsAlias(FINGERPRINT_KEY_ALIAS)
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    private fun fingerprintKey(): SecretKey {
+        val keyStore = KeyStore.getInstance("AndroidKeyStore")
+        keyStore.load(null)
+        val existing = keyStore.getKey(FINGERPRINT_KEY_ALIAS, null) as? SecretKey
+        if (existing != null) return existing
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        val spec = KeyGenParameterSpec.Builder(
+            FINGERPRINT_KEY_ALIAS,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+        )
+            .setBlockModes(KeyGenParameterSpec.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyGenParameterSpec.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+            .setUserAuthenticationRequired(true)
+            .setInvalidatedByBiometricEnrollment(true)
+            .setUserAuthenticationParameters(0, KeyGenParameterSpec.AUTH_BIOMETRIC_STRONG)
+            .build()
+        generator.init(spec)
+        return generator.generateKey()
+    }
+
+    private fun clearFingerprintCredential() {
+        try {
+            fingerprintPrefs().edit().clear().apply()
+        } catch (e: Exception) {
+        }
+        try {
+            val keyStore = KeyStore.getInstance("AndroidKeyStore")
+            keyStore.load(null)
+            if (keyStore.containsAlias(FINGERPRINT_KEY_ALIAS)) {
+                keyStore.deleteEntry(FINGERPRINT_KEY_ALIAS)
+            }
+        } catch (e: Exception) {
+        }
+        pendingEnrollPassword = null
+        pendingSealedCiphertext = null
+    }
+
+    private fun startFingerprintEnroll(password: String?) {
+        if (Build.VERSION.SDK_INT < 30 || password.isNullOrEmpty()) {
+            notifyFingerprintResult(true, false, "Fingerprint unlock is not available on this phone.")
+            return
+        }
+        try {
+            pendingEnrollPassword = password
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, fingerprintKey())
+            showFingerprintPrompt(cipher, enroll = true)
+        } catch (e: KeyPermanentlyInvalidatedException) {
+            clearFingerprintCredential()
+            notifyFingerprintResult(true, false, "Fingerprint unlock could not be turned on. Please try again.")
+        } catch (e: Exception) {
+            pendingEnrollPassword = null
+            notifyFingerprintResult(true, false, "Fingerprint unlock could not be turned on. Please try again.")
+        }
+    }
+
+    private fun startFingerprintUnlock() {
+        if (Build.VERSION.SDK_INT < 30 || !hasSealedFingerprintCredential()) {
+            notifyFingerprintResult(false, false, "FINGERPRINT_NOT_ENROLLED")
+            return
+        }
+        try {
+            val prefs = fingerprintPrefs()
+            val iv = Base64.decode(prefs.getString("iv", ""), Base64.NO_WRAP)
+            pendingSealedCiphertext = Base64.decode(prefs.getString("ciphertext", ""), Base64.NO_WRAP)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, fingerprintKey(), GCMParameterSpec(128, iv))
+            showFingerprintPrompt(cipher, enroll = false)
+        } catch (e: KeyPermanentlyInvalidatedException) {
+            clearFingerprintCredential()
+            notifyFingerprintResult(false, false, "FINGERPRINT_INVALIDATED")
+        } catch (e: Exception) {
+            notifyFingerprintResult(false, false, "Fingerprint unlock failed. Please use your master password.")
+        }
+    }
+
+    private fun showFingerprintPrompt(cipher: Cipher, enroll: Boolean) {
+        pendingFingerprintPurpose = if (enroll) "enroll" else "unlock"
+        fingerprintFinished = false
+        val executor = mainExecutor
+        val prompt = BiometricPrompt.Builder(this)
+            .setTitle(if (enroll) "Turn on fingerprint unlock" else "Unlock .txt")
+            .setSubtitle("Use your fingerprint")
+            .setNegativeButton("Cancel", executor, DialogInterface.OnClickListener { _, _ ->
+                finishFingerprint(false, "")
+            })
+            .build()
+        prompt.authenticate(
+            BiometricPrompt.CryptoObject(cipher),
+            CancellationSignal(),
+            executor,
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    val message = if (errorCode == 5 || errorCode == 10 || errorCode == 13) {
+                        ""
+                    } else {
+                        errString.toString()
+                    }
+                    finishFingerprint(false, message)
+                }
+
+                override fun onAuthenticationFailed() {
+                    // Fingerprint not recognized yet: the system prompt
+                    // stays open so the user can try again.
+                }
+
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    try {
+                        val authenticatedCipher = result.cryptoObject?.cipher
+                            ?: throw IllegalStateException("Missing cipher")
+                        if (pendingFingerprintPurpose == "enroll") {
+                            val password = pendingEnrollPassword
+                                ?: throw IllegalStateException("Missing password")
+                            val ciphertext = authenticatedCipher.doFinal(
+                                password.toByteArray(Charsets.UTF_8),
+                            )
+                            fingerprintPrefs().edit()
+                                .putString(
+                                    "iv",
+                                    Base64.encodeToString(authenticatedCipher.iv, Base64.NO_WRAP),
+                                )
+                                .putString(
+                                    "ciphertext",
+                                    Base64.encodeToString(ciphertext, Base64.NO_WRAP),
+                                )
+                                .apply()
+                            finishFingerprint(true, "")
+                        } else {
+                            val sealed = pendingSealedCiphertext
+                                ?: throw IllegalStateException("Missing sealed data")
+                            val plaintext = authenticatedCipher.doFinal(sealed)
+                            finishFingerprint(true, String(plaintext, Charsets.UTF_8))
+                        }
+                    } catch (e: Exception) {
+                        finishFingerprint(
+                            false,
+                            "Fingerprint unlock failed. Please use your master password.",
+                        )
+                    }
+                }
+            }
+        )
+    }
+
+    private fun finishFingerprint(success: Boolean, value: String) {
+        if (fingerprintFinished) return
+        fingerprintFinished = true
+        val enroll = pendingFingerprintPurpose == "enroll"
+        pendingFingerprintPurpose = ""
+        pendingEnrollPassword = null
+        pendingSealedCiphertext = null
+        notifyFingerprintResult(enroll, success, value)
+    }
+
+    private fun notifyFingerprintResult(enroll: Boolean, success: Boolean, value: String) {
+        val callback = if (enroll) "onFingerprintEnrollResult" else "onFingerprintUnlockResult"
+        val script =
+            "if (typeof $callback === 'function') { $callback($success, ${JSONObject.quote(value)}); }"
+        webView?.evaluateJavascript(script, null)
+    }
+
     // ------------------------------------------------------------------ import
 
     private fun handleImportResult(resultCode: Int, data: Intent?) {
@@ -344,6 +578,8 @@ class MainActivity : Activity() {
             "https://appassets.androidplatform.net/assets/www/index.html"
         private const val ASSET_ORIGIN = "https://appassets.androidplatform.net"
         private const val BRIDGE_NAME = "AndroidVault"
+        private const val FINGERPRINT_PREFS = "txt_fingerprint"
+        private const val FINGERPRINT_KEY_ALIAS = "txt_fingerprint_key"
         private const val REQUEST_IMPORT_FILE = 41
         private const val REQUEST_SAVE_FILE = 42
     }

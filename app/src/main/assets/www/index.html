@@ -21,7 +21,7 @@
 <title>.txt</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=45">
+<link rel="stylesheet" href="styles.css?v=46">
 </head>
 <body>
 
@@ -308,6 +308,10 @@
       <option value="1800000">30 minutes</option>
     </select>
     <label class="sidebar-check" for="secureWindowCheckbox"><input type="checkbox" id="secureWindowCheckbox"> Block screenshots &amp; screen recording</label>
+    <div id="fingerprintSettingWrap">
+      <label class="sidebar-check" for="fingerprintToggle"><input type="checkbox" id="fingerprintToggle"> Fingerprint unlock</label>
+      <p class="sidebar-hint">Confirm your master password once to turn it on — then unlock with your fingerprint instead of typing. Only works when a master password is set; the password always still works too.</p>
+    </div>
     <div class="sidebar-bottom">
       <div class="sidebar-version">.txt v1.4.12</div>
       <a class="footer-link" href="https://t.me/IMMORTAL_MGS" target="_blank" rel="noopener noreferrer" aria-label="Open Telegram messages for IMMORTAL_MGS">
@@ -415,7 +419,28 @@
 </div>
 
 <!-- LOCKED HOME: shown when the unlock screen is dismissed -->
-<div id="lockedHome" class="locked-home hidden">
+<div id="fingerprintModal" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="fingerprintTitle">
+    <div class="modal small-modal">
+      <div class="modal-head">
+        <div><h2 id="fingerprintTitle">Turn on fingerprint unlock</h2><p>Confirm it is you</p></div>
+        <button class="close-btn" type="button" data-close="fingerprintModal" aria-label="Close"><svg class="icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </div>
+      <div class="modal-single">
+        <p class="export-info">Enter your current master password, then confirm with your fingerprint. Android seals your password inside a protected key that can only be read after a successful fingerprint — the password itself is never stored by the app in plain form.</p>
+        <div class="auth-input-wrap">
+          <input id="fingerprintConfirmPassword" class="input" type="password" placeholder="Current master password" aria-label="Current master password" autocomplete="current-password">
+          <button class="auth-show-btn" id="fingerprintShowBtn" type="button">Show</button>
+        </div>
+        <p class="auth-error hidden" id="fingerprintError" role="alert"></p>
+      </div>
+      <div class="modal-foot">
+        <button class="btn ghost" type="button" data-close="fingerprintModal">Cancel</button>
+        <button class="btn primary" id="fingerprintConfirmBtn" type="button">Turn on</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="lockedHome" class="locked-home hidden">
   <div class="locked-home-card">
     <div class="logo-mark big">.txt</div>
     <h1 id="lockedHomeTitle">Your vault is locked</h1>
@@ -445,6 +470,7 @@
     <p class="no-master-warning hidden" id="noMasterWarning">Without a master password, your entries are stored unencrypted on this device.</p>
     <p class="auth-error hidden" id="authError" role="alert"></p>
     <button class="btn primary full" id="authActionBtn" type="button" onclick="unlock()">Unlock</button>
+    <button class="btn ghost full hidden fingerprint-unlock-btn" id="fingerprintUnlockBtn" type="button" onclick="requestFingerprintUnlock()">Use fingerprint</button>
     <p class="lock-hint" id="authHint">Your passwords are encrypted on this device.</p>
   </div>
 </div>
@@ -458,7 +484,7 @@
 </div>
 <div id="toast" class="toast hidden" role="status">Copied!</div>
 
-<script src="app.js?v=41"></script>
-<script src="features.js?v=19"></script>
+<script src="app.js?v=42"></script>
+<script src="features.js?v=20"></script>
 </body>
 </html>

@@ -23,6 +23,7 @@ var SESSION_ID = 'current';
 var SESSION_INVALID_KEY = '.txt_vault_session_invalid';
 var PLAIN_SESSION_KEY = '.txt_vault_plain_session';
 var THEME_STORAGE_KEY = '.txt_theme';
+var FINGERPRINT_PREF_KEY = '.txt_fingerprint_enabled';
 var textEncoder = new TextEncoder();
 var textDecoder = new TextDecoder();
 
@@ -485,6 +486,7 @@ function configureAuthForm(mode) {
   clearAuthInputs();
   byId('noMasterCheckbox').checked = false;
   updateNoMasterChoice();
+  updateFingerprintUnlockButton();
 }
 
 function setAuthBusy(busy, label) {
@@ -851,6 +853,68 @@ async function unlockVault() {
   }
 }
 
+// FINGERPRINT UNLOCK (lock screen side): the native shell holds the
+// master password sealed inside an AndroidKeyStore key that only
+// decrypts after a successful fingerprint prompt. On success it hands
+// the password back here and we run the normal unlock. The typed
+// password always remains available as fallback.
+function fingerprintBridge() {
+  return window.AndroidVault && typeof window.AndroidVault.biometricAvailable === 'function'
+    ? window.AndroidVault
+    : null;
+}
+
+function updateFingerprintUnlockButton() {
+  const button = byId('fingerprintUnlockBtn');
+  if (!button) return;
+  let show = false;
+  try {
+    const bridge = fingerprintBridge();
+    show = authMode === 'unlock'
+      && vaultMode === 'encrypted'
+      && localStorage.getItem(FINGERPRINT_PREF_KEY) === '1'
+      && !!bridge
+      && bridge.biometricAvailable()
+      && typeof bridge.hasFingerprintUnlock === 'function'
+      && bridge.hasFingerprintUnlock();
+  } catch (e) {
+    show = false;
+  }
+  button.classList.toggle('hidden', !show);
+}
+
+function requestFingerprintUnlock() {
+  clearAuthError();
+  const bridge = fingerprintBridge();
+  if (!bridge || typeof bridge.unlockWithFingerprint !== 'function') {
+    showAuthError('Fingerprint unlock is not available on this phone.');
+    return;
+  }
+  try {
+    bridge.unlockWithFingerprint();
+  } catch (e) {
+    showAuthError('Fingerprint unlock could not start. Please use your master password.');
+  }
+}
+
+function onFingerprintUnlockResult(success, value) {
+  if (!success) {
+    if (value === 'FINGERPRINT_NOT_ENROLLED' || value === 'FINGERPRINT_INVALIDATED') {
+      try { localStorage.removeItem(FINGERPRINT_PREF_KEY); } catch (e) {}
+      const box = byId('fingerprintToggle');
+      if (box) box.checked = false;
+      updateFingerprintUnlockButton();
+      showAuthError('Fingerprint unlock is no longer available. Please use your master password — you can turn it on again in the sidebar.');
+    } else if (value) {
+      showAuthError(value);
+    }
+    return;
+  }
+  byId('masterInput').value = value || '';
+  unlock();
+  byId('masterInput').value = '';
+}
+
 function unlock() {
   if (authBusy) return;
   if (authMode === 'unlock' && vaultMode === 'plain') {
@@ -1137,6 +1201,10 @@ function handleAndroidBack() {
   }
   if (!byId('reuseModal').classList.contains('hidden')) {
     closeReuseModal();
+    return true;
+  }
+  if (!byId('fingerprintModal').classList.contains('hidden')) {
+    byId('fingerprintModal').classList.add('hidden');
     return true;
   }
   if (!byId('generatorTab').classList.contains('hidden') && typeof closeGeneratorTab === 'function') {

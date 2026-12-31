@@ -291,7 +291,8 @@ function resetVaultFeatures() {
   importFileLoad = null;
   closeSidebar();
   resetSidebarGenerator();
-  ['exportModal', 'importModal', 'securityModal', 'reuseModal'].forEach(closeFeatureModal);
+  ['exportModal', 'importModal', 'securityModal', 'reuseModal', 'fingerprintModal'].forEach(closeFeatureModal);
+  byId('fingerprintConfirmPassword').value = '';
   byId('generatorTab').classList.add('hidden');
   generatorReturnTo = 'main';
   ['exportPassword', 'importPassword', 'currentMasterPassword', 'newMasterPassword', 'confirmNewMasterPassword'].forEach(id => {
@@ -309,6 +310,81 @@ function updateSecurityButtons() {
   const plain = vaultMode === 'plain';
   byId('sidebarChangePasswordBtn').textContent = plain ? 'Set master password' : 'Change master password';
   byId('sidebarRemovePasswordBtn').classList.toggle('hidden', plain);
+  byId('fingerprintSettingWrap').classList.toggle('hidden', plain);
+  const box = byId('fingerprintToggle');
+  if (box) box.checked = !plain && fingerprintEnabledInStorage();
+}
+
+function fingerprintEnabledInStorage() {
+  try { return localStorage.getItem(FINGERPRINT_PREF_KEY) === '1'; } catch (e) { return false; }
+}
+
+function setFingerprintEnabledPref(on) {
+  try {
+    if (on) localStorage.setItem(FINGERPRINT_PREF_KEY, '1');
+    else localStorage.removeItem(FINGERPRINT_PREF_KEY);
+  } catch (e) {}
+}
+
+function disableFingerprintUnlock(showMessage = true) {
+  setFingerprintEnabledPref(false);
+  const box = byId('fingerprintToggle');
+  if (box) box.checked = false;
+  if (window.AndroidVault && typeof window.AndroidVault.setFingerprintEnabled === 'function') {
+    try { window.AndroidVault.setFingerprintEnabled(false); } catch (e) {}
+  }
+  if (typeof updateFingerprintUnlockButton === 'function') updateFingerprintUnlockButton();
+  if (showMessage) showToast('Fingerprint unlock off');
+}
+
+function openFingerprintModal() {
+  if (!vaultUnlocked || vaultMode !== 'encrypted') return;
+  closeSidebar();
+  byId('fingerprintConfirmPassword').value = '';
+  clearFeatureError('fingerprintError');
+  resetFeaturePassword('fingerprintConfirmPassword', 'fingerprintShowBtn');
+  byId('fingerprintModal').classList.remove('hidden');
+  setTimeout(() => byId('fingerprintConfirmPassword').focus(), 50);
+}
+
+async function confirmFingerprintEnable() {
+  clearFeatureError('fingerprintError');
+  const password = byId('fingerprintConfirmPassword').value;
+  if (!password) {
+    showFeatureError('fingerprintError', 'Enter your current master password.');
+    return;
+  }
+  const bridge = window.AndroidVault;
+  if (!bridge || typeof bridge.enrollFingerprint !== 'function' || !bridge.biometricAvailable()) {
+    showFeatureError('fingerprintError', 'Fingerprint unlock is not available on this phone.');
+    return;
+  }
+  try {
+    await decryptVault(password);
+  } catch (error) {
+    showFeatureError('fingerprintError', 'Incorrect master password.');
+    return;
+  }
+  byId('fingerprintConfirmPassword').value = '';
+  closeFeatureModal('fingerprintModal');
+  try {
+    bridge.enrollFingerprint(password);
+  } catch (error) {
+    showToast('Fingerprint unlock could not start. Please try again.');
+  }
+}
+
+function onFingerprintEnrollResult(success, message) {
+  const box = byId('fingerprintToggle');
+  if (success) {
+    setFingerprintEnabledPref(true);
+    if (box) box.checked = true;
+    if (typeof updateFingerprintUnlockButton === 'function') updateFingerprintUnlockButton();
+    showToast('Fingerprint unlock on');
+  } else {
+    if (box) box.checked = false;
+    if (message) showToast(message);
+  }
 }
 
 function resetFeaturePassword(inputId, buttonId) {
@@ -1378,6 +1454,7 @@ async function confirmSecurityChange() {
       vaultUnlocked = true;
       localStorage.removeItem(SESSION_INVALID_KEY);
       clearSession();
+      disableFingerprintUnlock(false);
       closeFeatureModal('securityModal');
       showApp();
       saveSession(null);
@@ -1428,6 +1505,20 @@ function initializeVaultSettings() {
   try { secureEnabled = localStorage.getItem('.txt_secure_window') === '1'; } catch (e) {}
   if (secureBox) secureBox.checked = secureEnabled;
   if (secureEnabled) applySecureWindow(true);
+  const fingerprintBox = byId('fingerprintToggle');
+  let fingerprintOn = fingerprintEnabledInStorage();
+  if (fingerprintOn) {
+    let usable = false;
+    try {
+      const bridge = window.AndroidVault;
+      usable = !!bridge && typeof bridge.hasFingerprintUnlock === 'function' && bridge.hasFingerprintUnlock();
+    } catch (e) {}
+    if (!usable) {
+      setFingerprintEnabledPref(false);
+      fingerprintOn = false;
+    }
+  }
+  if (fingerprintBox) fingerprintBox.checked = fingerprintOn;
 }
 
 // SIDEBAR AND DIALOG EVENTS
@@ -1455,6 +1546,26 @@ byId('secureWindowCheckbox').addEventListener('change', event => {
   applySecureWindow(enabled);
   showToast(enabled ? 'Screenshot blocking on' : 'Screenshot blocking off');
 });
+byId('fingerprintToggle').addEventListener('change', event => {
+  if (!event.target.checked) {
+    disableFingerprintUnlock(true);
+    return;
+  }
+  if (vaultMode !== 'encrypted') {
+    event.target.checked = false;
+    showToast('Set a master password first');
+    return;
+  }
+  const bridge = window.AndroidVault;
+  if (!bridge || typeof bridge.biometricAvailable !== 'function' || !bridge.biometricAvailable()) {
+    event.target.checked = false;
+    showToast('Fingerprint unlock is not available on this phone');
+    return;
+  }
+  event.target.checked = false;
+  openFingerprintModal();
+});
+byId('fingerprintConfirmBtn').addEventListener('click', confirmFingerprintEnable);
 byId('openGeneratorTabBtn').addEventListener('click', openGeneratorTab);
 byId('generatorBackBtn').addEventListener('click', closeGeneratorTab);
 byId('genGenerateBtn').addEventListener('click', generateSidebarPassword);
@@ -1503,12 +1614,13 @@ bindAuthShowButton('exportShowBtn', 'exportPassword');
 bindAuthShowButton('importShowBtn', 'importPassword');
 bindAuthShowButton('currentMasterShowBtn', 'currentMasterPassword');
 bindAuthShowButton('newMasterShowBtn', 'newMasterPassword');
+bindAuthShowButton('fingerprintShowBtn', 'fingerprintConfirmPassword');
 bindAuthShowButton('confirmNewMasterShowBtn', 'confirmNewMasterPassword');
 
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape') {
     closeSidebar();
-    ['exportModal', 'importModal', 'securityModal', 'reuseModal'].forEach(closeFeatureModal);
+    ['exportModal', 'importModal', 'securityModal', 'reuseModal', 'fingerprintModal'].forEach(closeFeatureModal);
     if (!byId('generatorTab').classList.contains('hidden')) closeGeneratorTab();
   }
 });
