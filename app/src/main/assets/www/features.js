@@ -333,7 +333,7 @@ function openImportModal() {
   byId('importPasswordWrap').classList.add('hidden');
   resetFeaturePassword('importPassword', 'importShowBtn');
   clearFeatureError('importError');
-  byId('importInfo').textContent = 'Choose a readable .txt/.json file or an encrypted .txt. Enter the export password when asked.';
+  byId('importInfo').textContent = 'Choose a .txt, .json or .csv export file, or an encrypted .txt (enter its export password when asked).';
   byId('importModal').classList.remove('hidden');
 }
 
@@ -695,6 +695,169 @@ function parseTextExport(text) {
   return result;
 }
 
+// CSV IMPORT: password exports from other apps (Chrome, Bitwarden,
+// KeePass, 1Password, LastPass...) are comma-separated rows with a
+// header line. Common column names are mapped onto a card (name/url
+// become site+URL, username/email become labels, password, notes,
+// folder, TOTP); any other non-empty column is preserved as its own
+// label so nothing in the file is silently lost.
+const CSV_NAME_HEADERS = new Set(['name', 'title', 'site', 'sitename', 'app', 'appname', 'account', 'accountname', 'service', 'servicename', 'nameextra', 'itemname']);
+const CSV_URL_HEADERS = new Set(['url', 'website', 'webpage', 'link', 'uri', 'loginuri', 'siteurl', 'websiteurl', 'loginurl', 'address', 'host', 'hostname', 'domain']);
+const CSV_USERNAME_HEADERS = new Set(['username', 'loginname', 'loginusername', 'login', 'user', 'userid', 'loginid', 'usernameoremail', 'emailorusername']);
+const CSV_EMAIL_HEADERS = new Set(['email', 'emailaddress', 'mail', 'loginemail']);
+const CSV_PASSWORD_HEADERS = new Set(['password', 'pass', 'pwd', 'passcode', 'loginpassword']);
+const CSV_NOTES_HEADERS = new Set(['notes', 'note', 'comment', 'comments', 'description', 'remark', 'remarks', 'memo']);
+const CSV_FOLDER_HEADERS = new Set(['folder', 'group', 'category', 'collection']);
+const CSV_TOTP_HEADERS = new Set(['totp', 'logintotp', 'otp', 'onetimepassword', 'authenticatorcode']);
+const CSV_TYPE_HEADERS = new Set(['type', 'itemtype', 'kind', 'entrytype']);
+const CSV_IGNORE_HEADERS = new Set(['uuid', 'id', 'favorite', 'isfavorite', 'favourite', 'reprompt', 'sharedfrom', 'httprealm', 'formaction', 'createdtime', 'creationtime', 'datemodified', 'datecreated', 'lastmodified', 'lastmodifiedtime', 'lastmodifieddate', 'lastusedtime', 'timesused', 'expirytime', 'disabled', 'archived', 'deleted', 'trash', 'sortorder', 'groupid', 'parentgroup', 'iconid', 'modifiedtime', 'timecreated', 'timeupdated', 'creationdate', 'modificationdate']);
+
+function parseCsvRows(text, delimiter) {
+  let source = String(text || '');
+  if (source.charCodeAt(0) === 0xFEFF) source = source.slice(1);
+  const rows = [];
+  let row = [];
+  let field = '';
+  let inQuotes = false;
+  for (let i = 0; i < source.length; i++) {
+    const character = source[i];
+    if (inQuotes) {
+      if (character === '"') {
+        if (source[i + 1] === '"') { field += '"'; i++; }
+        else inQuotes = false;
+      } else {
+        field += character;
+      }
+      continue;
+    }
+    if (character === '"' && field === '') { inQuotes = true; continue; }
+    if (character === delimiter) { row.push(field); field = ''; continue; }
+    if (character === '\r' || character === '\n') {
+      if (character === '\r' && source[i + 1] === '\n') i++;
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = '';
+      continue;
+    }
+    field += character;
+  }
+  if (field !== '' || row.length) { row.push(field); rows.push(row); }
+  return rows;
+}
+
+function detectCsvDelimiter(firstLine) {
+  const candidates = [',', ';', '\t'];
+  let best = ',';
+  let bestCount = -1;
+  candidates.forEach(candidate => {
+    let count = 0;
+    let inQuotes = false;
+    for (const character of firstLine) {
+      if (character === '"') inQuotes = !inQuotes;
+      else if (!inQuotes && character === candidate) count++;
+    }
+    if (count > bestCount) { bestCount = count; best = candidate; }
+  });
+  return best;
+}
+
+function normalizeCsvHeader(value) {
+  return String(value || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+function csvSiteFromUrl(url) {
+  const cleaned = String(url || '').trim().split(/\r?\n/)[0].trim();
+  if (!cleaned) return '';
+  try {
+    const withProtocol = /^[a-z][a-z0-9+.-]*:\/\//i.test(cleaned) ? cleaned : 'https://' + cleaned;
+    return new URL(withProtocol).hostname.replace(/^www\./i, '') || cleaned;
+  } catch (e) {
+    return cleaned.replace(/^https?:\/\//i, '').split('/')[0].replace(/^www\./i, '');
+  }
+}
+
+function parseCsvExport(text) {
+  const source = String(text || '');
+  const firstLine = source.split(/\r?\n/).find(line => line.trim()) || '';
+  if (!/[,;\t]/.test(firstLine)) return null;
+  const delimiter = detectCsvDelimiter(firstLine);
+  const rows = parseCsvRows(source, delimiter).filter(row => row.some(cell => String(cell).trim() !== ''));
+  if (!rows.length) return null;
+  const rawHeaders = rows[0].map(header => String(header).trim());
+  const headers = rawHeaders.map(normalizeCsvHeader);
+  const hasPassword = headers.some(header => CSV_PASSWORD_HEADERS.has(header));
+  const hasIdentity = headers.some(header => CSV_NAME_HEADERS.has(header) || CSV_URL_HEADERS.has(header) || CSV_USERNAME_HEADERS.has(header) || CSV_EMAIL_HEADERS.has(header));
+  if (!hasPassword || !hasIdentity || headers.length < 3) return null;
+
+  const columnByHeader = new Map();
+  headers.forEach((header, index) => {
+    if (header && !columnByHeader.has(header)) columnByHeader.set(header, index);
+  });
+  const pickColumn = set => {
+    for (const header of headers) {
+      if (set.has(header)) return columnByHeader.get(header);
+    }
+    return -1;
+  };
+  const nameColumn = pickColumn(CSV_NAME_HEADERS);
+  const urlColumn = pickColumn(CSV_URL_HEADERS);
+  const usernameColumn = pickColumn(CSV_USERNAME_HEADERS);
+  const emailColumn = pickColumn(CSV_EMAIL_HEADERS);
+  const passwordColumn = pickColumn(CSV_PASSWORD_HEADERS);
+  const notesColumn = pickColumn(CSV_NOTES_HEADERS);
+  const folderColumn = pickColumn(CSV_FOLDER_HEADERS);
+  const totpColumn = pickColumn(CSV_TOTP_HEADERS);
+  const typeColumn = pickColumn(CSV_TYPE_HEADERS);
+  const mappedColumns = new Set([nameColumn, urlColumn, usernameColumn, emailColumn, passwordColumn, notesColumn, folderColumn, totpColumn, typeColumn].filter(column => column >= 0));
+  const cell = (row, column) => column >= 0 && column < row.length && row[column] !== undefined ? String(row[column]) : '';
+
+  const entries = [];
+  const skippedLines = [];
+  rows.slice(1).forEach((row, rowIndex) => {
+    const lineNumber = rowIndex + 2;
+    try {
+      const type = cell(row, typeColumn).trim().toLowerCase();
+      if (type && type !== 'login' && type !== 'password') { skippedLines.push(lineNumber); return; }
+      const password = cell(row, passwordColumn);
+      if (!password) { skippedLines.push(lineNumber); return; }
+      const rawUrl = cell(row, urlColumn).trim().split(/\r?\n/).map(value => value.trim()).filter(Boolean)[0] || '';
+      const site = cell(row, nameColumn).trim() || csvSiteFromUrl(rawUrl) || 'Untitled';
+      const fields = [];
+      const username = cell(row, usernameColumn).trim();
+      const email = cell(row, emailColumn).trim();
+      if (username) fields.push({ label: 'Username', value: username });
+      if (email && email !== username) fields.push({ label: 'Email', value: email });
+      const folder = cell(row, folderColumn).trim();
+      if (folder) fields.push({ label: headers[folderColumn] === 'category' ? 'Category' : 'Folder', value: folder });
+      const totp = cell(row, totpColumn).trim();
+      if (totp) fields.push({ label: 'TOTP', value: totp });
+      row.forEach((value, columnIndex) => {
+        if (mappedColumns.has(columnIndex)) return;
+        const header = headers[columnIndex];
+        if (!header || CSV_IGNORE_HEADERS.has(header)) return;
+        const trimmed = String(value).trim();
+        if (trimmed) fields.push({ label: rawHeaders[columnIndex] || 'Field', value: trimmed });
+      });
+      entries.push({
+        site,
+        url: rawUrl,
+        password,
+        accountLabel: '',
+        fields,
+        accounts: [{ label: '', password, fields }],
+        notes: cell(row, notesColumn).trim(),
+        updated: Date.now()
+      });
+    } catch (error) {
+      skippedLines.push(lineNumber);
+    }
+  });
+  const result = normalizeEntries(entries);
+  result.skippedLines = skippedLines;
+  return result;
+}
+
 function parseImportPayload(text) {
   const trimmed = String(text || '').replace(/^\uFEFF/, '').trim();
   try {
@@ -703,8 +866,10 @@ function parseImportPayload(text) {
     const jsonEntries = normalizeJsonEntries(data);
     if (jsonEntries) return { encrypted: false, entries: jsonEntries };
   } catch (error) {
-    // Plain text exports are parsed line by line below.
+    // Plain text and CSV exports are handled below.
   }
+  const csvEntries = parseCsvExport(text);
+  if (csvEntries) return { encrypted: false, entries: csvEntries, csv: true };
   return { encrypted: false, text };
 }
 
@@ -950,7 +1115,7 @@ function updateImportSource(text = byId('importText').value, showErrors = false)
   if (!source.trim()) {
     pendingImport = null;
     byId('importPasswordWrap').classList.add('hidden');
-    byId('importInfo').textContent = 'Paste export text or choose a .txt or .json file. Text accepts Site -> password or Site: password, with optional indented details.';
+    byId('importInfo').textContent = 'Paste export text or choose a .txt, .json or .csv file. Text accepts Site -> password or Site: password; CSV files use columns such as name,url,username,password.';
     return;
   }
   try {
@@ -959,7 +1124,9 @@ function updateImportSource(text = byId('importText').value, showErrors = false)
     byId('importPasswordWrap').classList.toggle('hidden', !payload.encrypted);
     byId('importInfo').textContent = payload.encrypted
       ? 'Encrypted .txt loaded. Enter its export password, then tap Import passwords.'
-      : 'Readable text loaded. Tap Import passwords to add the entries to your vault.';
+      : payload.csv
+        ? 'CSV passwords loaded. Tap Import passwords to add them to your vault.'
+        : 'Readable text loaded. Tap Import passwords to add the entries to your vault.';
   } catch (error) {
     pendingImport = null;
     byId('importPasswordWrap').classList.add('hidden');
@@ -1059,7 +1226,7 @@ async function importVault() {
     if (request !== importFileRequest) return;
     const skippedCount = imported.skippedLines ? imported.skippedLines.length : 0;
     if (!imported.length) {
-      showFeatureError('importError', `No passwords were found in that file or text.${skippedCount ? ` ${skippedCount} line${skippedCount === 1 ? '' : 's'} could not be read.` : ''} Use Site -> password or Site: password.`);
+      showFeatureError('importError', `No passwords were found in that file or text.${skippedCount ? ` ${skippedCount} line${skippedCount === 1 ? '' : 's'} could not be read.` : ''} Use Site -> password, Site: password, or a CSV with name,url,username,password columns.`);
       return;
     }
     const previousEntries = entries;

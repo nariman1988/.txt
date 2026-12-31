@@ -1216,16 +1216,87 @@ function copyText(text) {
     .catch(() => showToast('Could not copy'));
 }
 
+var toastSwipe = null;
+
+function resetToastTransform(toast) {
+  toast.style.transform = '';
+  toast.style.transition = '';
+  toast.style.animation = '';
+  toast.style.opacity = '';
+}
+
+function dismissToast() {
+  const toast = byId('toast');
+  clearTimeout(toast._hideTimer);
+  toast.classList.add('hidden');
+  resetToastTransform(toast);
+}
+
+// System messages (the bottom pop-ups) can be cleared by swiping them
+// away in any direction. A short swipe springs back; about 55px or
+// more in any direction dismisses it. Taps on the Undo button inside
+// a pop-up still work as buttons.
+function setupToastSwipeDismiss() {
+  const toast = byId('toast');
+  if (!toast || toast._swipeReady) return;
+  toast._swipeReady = true;
+  toast.addEventListener('pointerdown', event => {
+    if (toast.classList.contains('hidden')) return;
+    if (event.target.closest && event.target.closest('button')) return;
+    toastSwipe = { id: event.pointerId, startX: event.clientX, startY: event.clientY, dx: 0, dy: 0, moved: false };
+    toast.style.animation = 'none';
+    toast.style.transition = 'none';
+    try { toast.setPointerCapture(event.pointerId); } catch (e) {}
+  });
+  toast.addEventListener('pointermove', event => {
+    if (!toastSwipe || event.pointerId !== toastSwipe.id) return;
+    const dx = event.clientX - toastSwipe.startX;
+    const dy = event.clientY - toastSwipe.startY;
+    toastSwipe.dx = dx;
+    toastSwipe.dy = dy;
+    if (Math.hypot(dx, dy) > 8) toastSwipe.moved = true;
+    if (toastSwipe.moved) {
+      toast.style.transform = `translate(calc(-50% + ${dx}px), ${dy}px)`;
+      toast.style.opacity = String(Math.max(0, 1 - Math.hypot(dx, dy) / 260));
+    }
+  });
+  const endSwipe = event => {
+    if (!toastSwipe || event.pointerId !== toastSwipe.id) return;
+    const dx = toastSwipe.dx;
+    const dy = toastSwipe.dy;
+    const moved = toastSwipe.moved;
+    toastSwipe = null;
+    if (moved && Math.hypot(dx, dy) >= 55) {
+      dismissToast();
+      return;
+    }
+    toast.style.transition = 'transform .22s ease, opacity .22s ease';
+    toast.style.transform = 'translate(-50%, 0)';
+    toast.style.opacity = '';
+    setTimeout(() => {
+      if (!toastSwipe && toast.classList.contains('hidden') === false) {
+        resetToastTransform(toast);
+      }
+    }, 240);
+  };
+  toast.addEventListener('pointerup', endSwipe);
+  toast.addEventListener('pointercancel', endSwipe);
+}
+
 function showToast(message) {
   const toast = byId('toast');
+  toastSwipe = null;
+  resetToastTransform(toast);
   toast.textContent = message;
   toast.classList.remove('hidden');
   clearTimeout(toast._hideTimer);
-  toast._hideTimer = setTimeout(() => toast.classList.add('hidden'), 1800);
+  toast._hideTimer = setTimeout(dismissToast, 1800);
 }
 
 function showUndoToast(message, onUndo) {
   const toast = byId('toast');
+  toastSwipe = null;
+  resetToastTransform(toast);
   toast.textContent = '';
   const label = document.createElement('span');
   label.textContent = message;
@@ -1242,8 +1313,10 @@ function showUndoToast(message, onUndo) {
   toast.appendChild(button);
   toast.classList.remove('hidden');
   clearTimeout(toast._hideTimer);
-  toast._hideTimer = setTimeout(() => toast.classList.add('hidden'), 6000);
+  toast._hideTimer = setTimeout(dismissToast, 6000);
 }
+
+setupToastSwipeDismiss();
 
 async function reorderEntries(sourceId, targetId, after) {
   if (entryReorderBusy || sourceId === targetId) return;

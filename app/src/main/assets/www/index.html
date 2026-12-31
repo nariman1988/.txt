@@ -21,7 +21,7 @@
 <title>.txt</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=43">
+<link rel="stylesheet" href="styles.css?v=44">
 </head>
 <body>
 
@@ -322,10 +322,10 @@
       </div>
       <div class="modal-single">
         <label class="field-label" for="importText">Paste export text</label>
-        <textarea id="importText" class="input export-text" rows="6" placeholder="Paste a decrypted or encrypted .txt export here"></textarea>
+        <textarea id="importText" class="input export-text" rows="6" placeholder="Paste a .txt, .json or .csv export here"></textarea>
         <label class="field-label import-text-label" for="importFile">Or choose an export file</label>
-        <input id="importFile" class="input" type="file" accept=".txt,.json,text/plain,application/json">
-        <p class="export-info" id="importInfo">Paste readable text or choose a .txt or .json export. Encrypted .txt files need their export password. Text looks like Site -&gt; password with optional indented details.</p>
+        <input id="importFile" class="input" type="file" accept=".txt,.json,.csv,text/plain,text/csv,application/json">
+        <p class="export-info" id="importInfo">Paste readable text or choose a .txt, .json or .csv export. Encrypted .txt files need their export password. Text looks like Site -&gt; password; CSV files use name,url,username,password columns.</p>
         <div id="importPasswordWrap" class="auth-input-wrap hidden">
           <input id="importPassword" class="input" type="password" placeholder="Export password" aria-label="Export password" autocomplete="current-password">
           <button class="auth-show-btn" id="importShowBtn" type="button">Show</button>
@@ -414,7 +414,7 @@
 </div>
 <div id="toast" class="toast hidden" role="status">Copied!</div>
 
-<script src="app.js?v=39"></script>
-<script src="features.js?v=17"></script>
+<script src="app.js?v=40"></script>
+<script src="features.js?v=18"></script>
 </body>
 </html>
