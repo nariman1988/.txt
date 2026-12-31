@@ -312,12 +312,12 @@ class MainActivity : Activity() {
             FINGERPRINT_KEY_ALIAS,
             KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
         )
-            .setBlockModes(KeyGenParameterSpec.BLOCK_MODE_GCM)
-            .setEncryptionPaddings(KeyGenParameterSpec.ENCRYPTION_PADDING_NONE)
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
             .setKeySize(256)
             .setUserAuthenticationRequired(true)
             .setInvalidatedByBiometricEnrollment(true)
-            .setUserAuthenticationParameters(0, KeyGenParameterSpec.AUTH_BIOMETRIC_STRONG)
+            .setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG)
             .build()
         generator.init(spec)
         return generator.generateKey()
