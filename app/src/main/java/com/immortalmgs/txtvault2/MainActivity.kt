@@ -12,6 +12,7 @@ import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
 import android.os.Bundle
 import android.os.CancellationSignal
+import android.provider.Settings
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.ValueCallback
@@ -103,6 +104,32 @@ class MainActivity : Activity() {
         @android.webkit.JavascriptInterface
         fun setFingerprintEnabled(enabled: Boolean) {
             runOnUiThread { if (!enabled) this@MainActivity.clearFingerprintCredential() }
+        }
+
+        /** Android Autofill (API 26+): the web UI syncs the login list
+         *  here; TxtAutofillService reads it from AutofillStore. */
+        @android.webkit.JavascriptInterface
+        fun autofillAvailable(): Boolean = Build.VERSION.SDK_INT >= 26
+
+        @android.webkit.JavascriptInterface
+        fun hasAutofillCredentials(): Boolean =
+            Build.VERSION.SDK_INT >= 26 && AutofillStore.has(this@MainActivity)
+
+        @android.webkit.JavascriptInterface
+        fun setAutofillCredentials(json: String?) {
+            runOnUiThread {
+                if (!json.isNullOrEmpty()) AutofillStore.save(this@MainActivity, json)
+            }
+        }
+
+        @android.webkit.JavascriptInterface
+        fun setAutofillEnabled(enabled: Boolean) {
+            runOnUiThread { if (!enabled) AutofillStore.clear(this@MainActivity) }
+        }
+
+        @android.webkit.JavascriptInterface
+        fun openAutofillSettings() {
+            runOnUiThread { this@MainActivity.openAutofillSettingsNative() }
         }
 
         /** Optional vault setting: block screenshots/screen recording and
@@ -606,6 +633,28 @@ class MainActivity : Activity() {
                 "typeof handlePageShow === 'function') { handlePageShow({ persisted: true }); }"
         }
         view.evaluateJavascript(script, null)
+    }
+
+    private fun openAutofillSettingsNative() {
+        val candidates = listOf(
+            Intent(Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE)
+                .setData(Uri.parse("package:$packageName")),
+            Intent(Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE),
+            Intent(Settings.ACTION_SETTINGS),
+        )
+        for (intent in candidates) {
+            try {
+                startActivity(intent)
+                return
+            } catch (e: Exception) {
+                // Try the next, more general settings screen.
+            }
+        }
+        Toast.makeText(
+            this,
+            "Open Android Settings to choose an autofill service",
+            Toast.LENGTH_SHORT,
+        ).show()
     }
 
     private fun notifyWeb(message: String) {

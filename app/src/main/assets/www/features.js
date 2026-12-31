@@ -388,6 +388,7 @@ function updateSecurityButtons() {
   byId('fingerprintSettingWrap').classList.toggle('hidden', plain);
   const box = byId('fingerprintToggle');
   if (box) box.checked = !plain && fingerprintEnabledInStorage();
+  updateAutofillSettingVisibility();
 }
 
 function fingerprintEnabledInStorage() {
@@ -459,6 +460,103 @@ function onFingerprintEnrollResult(success, message) {
   } else {
     if (box) box.checked = false;
     if (message) showToast(message);
+  }
+}
+
+// ANDROID AUTOFILL: when the sidebar toggle is on, the login list is
+// synced (on unlock and after every save) to the native side, which
+// seals it with an AndroidKeyStore key for TxtAutofillService to
+// read in other apps/browsers. It deliberately stays synced while
+// the vault is locked — that is what makes autofill usable — and is
+// wiped only when the toggle is turned off.
+function autofillBridge() {
+  const bridge = window.AndroidVault;
+  return bridge && typeof bridge.autofillAvailable === 'function' && bridge.autofillAvailable()
+    ? bridge
+    : null;
+}
+
+function autofillEnabledInStorage() {
+  try { return localStorage.getItem(AUTOFILL_PREF_KEY) === '1'; } catch (e) { return false; }
+}
+
+function setAutofillEnabledPref(on) {
+  try {
+    if (on) localStorage.setItem(AUTOFILL_PREF_KEY, '1');
+    else localStorage.removeItem(AUTOFILL_PREF_KEY);
+  } catch (e) {}
+}
+
+function autofillHostFromUrl(url) {
+  try {
+    const text = String(url || '').trim();
+    if (!text) return '';
+    const parsed = new URL(/^https?:\/\//i.test(text) ? text : 'https://' + text);
+    return parsed.hostname.toLowerCase();
+  } catch (e) {
+    return '';
+  }
+}
+
+function autofillFieldValue(fields, labels) {
+  for (const label of labels) {
+    const found = (fields || []).find(field => String(field.label || '').trim().toLowerCase() === label);
+    if (found && found.value) return found.value;
+  }
+  return '';
+}
+
+function autofillCredentialsList() {
+  const list = [];
+  entries.forEach(entry => {
+    entryAccounts(entry).forEach(account => {
+      const fields = account.fields || [];
+      list.push({
+        site: entry.site || '',
+        url: entry.url || '',
+        host: autofillHostFromUrl(entry.url),
+        label: account.label || entry.accountLabel || '',
+        username: autofillFieldValue(fields, ['username', 'user', 'login', 'email', 'e-mail', 'mail']),
+        email: autofillFieldValue(fields, ['email', 'e-mail', 'mail']),
+        password: account.password || ''
+      });
+    });
+  });
+  return list.filter(credential => credential.password);
+}
+
+function syncAutofillCredentials() {
+  if (!autofillEnabledInStorage() || !vaultUnlocked) return;
+  const bridge = autofillBridge();
+  if (!bridge || typeof bridge.setAutofillCredentials !== 'function') return;
+  try {
+    bridge.setAutofillCredentials(JSON.stringify(autofillCredentialsList()));
+  } catch (e) {}
+}
+
+function updateAutofillSettingVisibility() {
+  const wrap = byId('autofillSettingWrap');
+  if (!wrap) return;
+  const available = !!autofillBridge();
+  wrap.classList.toggle('hidden', !available);
+  const box = byId('autofillToggle');
+  if (box) box.checked = autofillEnabledInStorage();
+  const settingsButton = byId('openAutofillSettingsBtn');
+  if (settingsButton) {
+    settingsButton.classList.toggle('hidden', !(available && autofillEnabledInStorage()));
+  }
+}
+
+function setAutofillEnabled(on, showMessage = true) {
+  setAutofillEnabledPref(on);
+  const bridge = window.AndroidVault;
+  if (bridge && typeof bridge.setAutofillEnabled === 'function') {
+    try { bridge.setAutofillEnabled(on); } catch (e) {}
+  }
+  updateAutofillSettingVisibility();
+  if (on) syncAutofillCredentials();
+  if (showMessage) {
+    showToast(on ? 'Autofill on — choose .txt in Android Settings' : 'Autofill off');
   }
 }
 
@@ -1601,6 +1699,7 @@ function initializeVaultSettings() {
     }
   }
   if (fingerprintBox) fingerprintBox.checked = fingerprintOn;
+  updateAutofillSettingVisibility();
 }
 
 // SIDEBAR AND DIALOG EVENTS
@@ -1650,6 +1749,24 @@ byId('fingerprintToggle').addEventListener('change', event => {
   openFingerprintModal();
 });
 byId('fingerprintConfirmBtn').addEventListener('click', confirmFingerprintEnable);
+byId('autofillToggle').addEventListener('change', event => {
+  if (!event.target.checked) {
+    setAutofillEnabled(false, true);
+    return;
+  }
+  if (!autofillBridge()) {
+    event.target.checked = false;
+    showToast('Autofill is not available on this phone');
+    return;
+  }
+  setAutofillEnabled(true, true);
+});
+byId('openAutofillSettingsBtn').addEventListener('click', () => {
+  const bridge = window.AndroidVault;
+  if (bridge && typeof bridge.openAutofillSettings === 'function') {
+    try { bridge.openAutofillSettings(); } catch (e) {}
+  }
+});
 byId('openGeneratorTabBtn').addEventListener('click', openGeneratorTab);
 byId('generatorBackBtn').addEventListener('click', closeGeneratorTab);
 byId('genGenerateBtn').addEventListener('click', generateSidebarPassword);

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- .txt autofill service configuration: classic (non-inline) suggestions
+     only, so no IME inline-suggestion UI is involved. -->
+<autofill-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:supportsInlineSuggestions="false" />

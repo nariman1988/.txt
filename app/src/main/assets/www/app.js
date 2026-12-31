@@ -40,6 +40,7 @@ var SESSION_INVALID_KEY = '.txt_vault_session_invalid';
 var PLAIN_SESSION_KEY = '.txt_vault_plain_session';
 var THEME_STORAGE_KEY = '.txt_theme';
 var FINGERPRINT_PREF_KEY = '.txt_fingerprint_enabled';
+var AUTOFILL_PREF_KEY = '.txt_autofill_enabled';
 var textEncoder = new TextEncoder();
 var textDecoder = new TextDecoder();
 
@@ -391,6 +392,7 @@ async function save() {
       entries
     }));
     localStorage.removeItem(LEGACY_STORAGE_KEY);
+    if (typeof syncAutofillCredentials === 'function') syncAutofillCredentials();
     return;
   }
   if (!vaultKey || !vaultSalt) throw new Error('Vault is locked');
@@ -405,6 +407,7 @@ async function save() {
   localStorage.setItem(VAULT_STORAGE_KEY, JSON.stringify(record));
   // Remove the old plaintext prototype data after a successful encrypted write.
   localStorage.removeItem(LEGACY_STORAGE_KEY);
+  if (typeof syncAutofillCredentials === 'function') syncAutofillCredentials();
   saveSession(null);
 }
 
@@ -593,6 +596,7 @@ function showApp() {
   setAppVisible(true);
   updateVaultModeUI();
   if (typeof updateSecurityButtons === 'function') updateSecurityButtons();
+  if (typeof syncAutofillCredentials === 'function') syncAutofillCredentials();
   render();
   scheduleIdleLock();
 }

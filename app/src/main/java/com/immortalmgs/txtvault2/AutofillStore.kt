@@ -1,0 +1,111 @@
+package com.immortalmgs.txtvault2
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+/**
+ * Encrypted-at-rest copy of the vault's logins, read by
+ * [TxtAutofillService] when another app asks for autofill.
+ *
+ * The JSON list is sealed with an AndroidKeyStore AES-256-GCM key.
+ * Unlike the fingerprint-unlock key this one is deliberately NOT
+ * user-authentication-bound: the service must be able to decrypt
+ * while the vault app is locked/backgrounded (that is the whole
+ * point of autofill), so protection rests on the hardware-backed
+ * keystore plus the app-private storage. Turning autofill off in
+ * the sidebar wipes both the ciphertext and the key.
+ */
+object AutofillStore {
+
+    private const val PREFS = "txt_autofill"
+    private const val KEY_ALIAS = "txt_autofill_key"
+    private const val PREF_IV = "iv"
+    private const val PREF_CIPHERTEXT = "ciphertext"
+
+    private fun prefs(context: Context) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    private fun keyStore(): KeyStore =
+        KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+
+    private fun key(): SecretKey {
+        val store = keyStore()
+        (store.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        val spec = KeyGenParameterSpec.Builder(
+            KEY_ALIAS,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+        )
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+            .build()
+        generator.init(spec)
+        return generator.generateKey()
+    }
+
+    @Synchronized
+    fun save(context: Context, json: String) {
+        try {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, key())
+            val ciphertext = cipher.doFinal(json.toByteArray(Charsets.UTF_8))
+            prefs(context).edit()
+                .putString(PREF_IV, Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
+                .putString(PREF_CIPHERTEXT, Base64.encodeToString(ciphertext, Base64.NO_WRAP))
+                .apply()
+        } catch (e: Exception) {
+            // Store unavailable (e.g. keystore error): autofill simply
+            // offers nothing until the next successful sync.
+        }
+    }
+
+    @Synchronized
+    fun load(context: Context): String? {
+        return try {
+            val store = prefs(context)
+            val iv = Base64.decode(store.getString(PREF_IV, "") ?: "", Base64.NO_WRAP)
+            val ciphertext = Base64.decode(store.getString(PREF_CIPHERTEXT, "") ?: "", Base64.NO_WRAP)
+            if (iv.isEmpty() || ciphertext.isEmpty()) {
+                null
+            } else {
+                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv))
+                String(cipher.doFinal(ciphertext), Charsets.UTF_8)
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    @Synchronized
+    fun has(context: Context): Boolean {
+        return try {
+            val store = prefs(context)
+            store.contains(PREF_IV) && store.contains(PREF_CIPHERTEXT) &&
+                keyStore().containsAlias(KEY_ALIAS)
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    @Synchronized
+    fun clear(context: Context) {
+        try {
+            prefs(context).edit().clear().apply()
+        } catch (e: Exception) {
+        }
+        try {
+            val store = keyStore()
+            if (store.containsAlias(KEY_ALIAS)) store.deleteEntry(KEY_ALIAS)
+        } catch (e: Exception) {
+        }
+    }
+}

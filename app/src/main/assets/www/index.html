@@ -325,6 +325,11 @@
       <label class="sidebar-check" for="fingerprintToggle"><input type="checkbox" id="fingerprintToggle"> Fingerprint unlock</label>
       <p class="sidebar-hint">Confirm your master password once to turn it on — then the lock screen offers fingerprint unlock automatically. Only works when a master password is set; the password always still works too.</p>
     </div>
+    <div id="autofillSettingWrap" class="hidden">
+      <label class="sidebar-check" for="autofillToggle"><input type="checkbox" id="autofillToggle"> Autofill passwords</label>
+      <p class="sidebar-hint">Fill logins in other apps and browsers. Turn this on, then choose .txt as the autofill service in Android Settings. Logins are stored on this phone encrypted with a secure key and stay available while the vault is locked; turning this off deletes them.</p>
+      <button class="sidebar-item hidden" id="openAutofillSettingsBtn" type="button">Choose .txt in Android Settings</button>
+    </div>
     <div class="sidebar-bottom">
       <div class="sidebar-version">.txt v1.4.15</div>
       <a class="footer-link" href="https://t.me/IMMORTAL_MGS" target="_blank" rel="noopener noreferrer" aria-label="Open Telegram messages for IMMORTAL_MGS">
@@ -497,7 +502,7 @@
 </div>
 <div id="toast" class="toast hidden" role="status">Copied!</div>
 
-<script src="app.js?v=44"></script>
-<script src="features.js?v=22"></script>
+<script src="app.js?v=45"></script>
+<script src="features.js?v=23"></script>
 </body>
 </html>
