@@ -10,7 +10,6 @@ import android.service.autofill.FillRequest
 import android.service.autofill.FillResponse
 import android.service.autofill.SaveCallback
 import android.service.autofill.SaveRequest
-import android.view.View
 import android.view.autofill.AutofillId
 import android.view.autofill.AutofillValue
 import android.widget.RemoteViews
@@ -55,6 +54,7 @@ class TxtAutofillService : AutofillService() {
         try {
             val contexts = request.fillContexts
             if (contexts.isNullOrEmpty()) {
+                AutofillStore.appendLog(this, "fill: no contexts")
                 callback.onSuccess(null)
                 return
             }
@@ -69,12 +69,22 @@ class TxtAutofillService : AutofillService() {
             }
             val usernameField = fields.firstOrNull { it.kind == FieldKind.USERNAME }
             val passwordField = fields.firstOrNull { it.kind == FieldKind.PASSWORD }
+            val domainSoFar = domains.firstOrNull()?.let { normalizeHost(it) } ?: "-"
             if (passwordField == null) {
+                AutofillStore.appendLog(
+                    this,
+                    "fill pkg=$targetPackage domain=$domainSoFar NO password field " +
+                        "(user=${usernameField != null}, fields=${fields.size})",
+                )
                 callback.onSuccess(null)
                 return
             }
             val credentials = loadCredentials()
             if (credentials.isEmpty()) {
+                AutofillStore.appendLog(
+                    this,
+                    "fill pkg=$targetPackage domain=$domainSoFar NO stored credentials",
+                )
                 callback.onSuccess(null)
                 return
             }
@@ -105,8 +115,14 @@ class TxtAutofillService : AutofillService() {
                 responseBuilder.addDataset(dataset.build())
                 added++
             }
+            AutofillStore.appendLog(
+                this,
+                "fill pkg=$targetPackage domain=$domain user=${usernameField != null} " +
+                    "creds=${credentials.size} offered=$added",
+            )
             if (added == 0) callback.onSuccess(null) else callback.onSuccess(responseBuilder.build())
         } catch (e: Exception) {
+            AutofillStore.appendLog(this, "fill error: ${e.javaClass.simpleName}")
             try {
                 callback.onSuccess(null)
             } catch (ignored: Exception) {
@@ -131,8 +147,12 @@ class TxtAutofillService : AutofillService() {
         if (!webDomain.isNullOrEmpty() && !domains.contains(webDomain)) {
             domains.add(webDomain)
         }
+        // Deliberately no autofillType gate: browsers/WebViews often
+        // report NONE (or no hints) for perfectly fillable inputs, so
+        // a node with an autofill id is classified purely by its
+        // hints/HTML attributes/id/hint text below.
         val autofillId = node.autofillId
-        if (autofillId != null && node.autofillType == View.AUTOFILL_TYPE_TEXT) {
+        if (autofillId != null) {
             classify(node)?.let { fields.add(FoundField(autofillId, it)) }
         }
         for (i in 0 until node.childCount) {
@@ -158,18 +178,19 @@ class TxtAutofillService : AutofillService() {
         val isPassword = type == "password" ||
             hints.any { it.contains("password") } ||
             autocomplete.contains("password") ||
-            nameId.contains("password") || nameId.contains("passwd") || nameId.contains("pwd")
+            nameId.contains("password") || nameId.contains("passwd") ||
+            nameId.contains("pwd") || nameId.contains("pass")
         if (isPassword) return FieldKind.PASSWORD
 
-        val isUsername = type == "email" ||
+        val isUsername = type == "email" || type == "tel" ||
             hints.any {
-                it == "username" || it == "newusername" || it == "email" || it == "newemail" ||
-                    it.contains("username")
+                it.contains("username") || it == "user" || it.contains("user") ||
+                    it.contains("email") || it.contains("phone")
             } ||
-            autocomplete == "username" || autocomplete == "email" ||
             autocomplete.contains("username") || autocomplete.contains("email") ||
-            nameId.contains("username") || nameId.contains("user_name") ||
-            nameId.contains("login") || nameId.contains("email") || nameId.contains("e-mail")
+            autocomplete.contains("phone") || autocomplete.contains("tel") ||
+            nameId.contains("user") || nameId.contains("login") ||
+            nameId.contains("email") || nameId.contains("e-mail") || nameId.contains("phone")
         return if (isUsername) FieldKind.USERNAME else null
     }
 

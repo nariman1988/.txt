@@ -28,6 +28,7 @@ object AutofillStore {
     private const val KEY_ALIAS = "txt_autofill_key"
     private const val PREF_IV = "iv"
     private const val PREF_CIPHERTEXT = "ciphertext"
+    private const val PREF_LOG = "debug_log"
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -93,6 +94,33 @@ object AutofillStore {
                 keyStore().containsAlias(KEY_ALIAS)
         } catch (e: Exception) {
             false
+        }
+    }
+
+    /**
+     * Diagnostic lines for the sidebar (package/domain/field counts
+     * only — never credential values), capped in length. Cleared
+     * together with the credentials when autofill is turned off.
+     */
+    @Synchronized
+    fun appendLog(context: Context, message: String) {
+        try {
+            val time = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US)
+                .format(java.util.Date())
+            val existing = prefs(context).getString(PREF_LOG, "") ?: ""
+            val combined = if (existing.isEmpty()) "$time $message" else existing + "\n" + "$time $message"
+            val trimmed = if (combined.length > 4000) combined.takeLast(4000) else combined
+            prefs(context).edit().putString(PREF_LOG, trimmed).apply()
+        } catch (e: Exception) {
+        }
+    }
+
+    @Synchronized
+    fun debugLog(context: Context): String {
+        return try {
+            prefs(context).getString(PREF_LOG, "") ?: ""
+        } catch (e: Exception) {
+            ""
         }
     }
 

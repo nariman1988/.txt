@@ -21,7 +21,7 @@
 <title>.txt</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=47">
+<link rel="stylesheet" href="styles.css?v=48">
 </head>
 <body>
 
@@ -329,6 +329,7 @@
       <label class="sidebar-check" for="autofillToggle"><input type="checkbox" id="autofillToggle"> Autofill passwords</label>
       <p class="sidebar-hint">Fill logins in other apps and browsers. Turn this on, then choose .txt as the autofill service in Android Settings. Logins are stored on this phone encrypted with a secure key and stay available while the vault is locked; turning this off deletes them.</p>
       <button class="sidebar-item hidden" id="openAutofillSettingsBtn" type="button">Choose .txt in Android Settings</button>
+      <p class="sidebar-hint autofill-debug hidden" id="autofillDebugLog" aria-live="polite"></p>
     </div>
     <div class="sidebar-bottom">
       <div class="sidebar-version">.txt v1.4.16</div>
@@ -503,6 +504,6 @@
 <div id="toast" class="toast hidden" role="status">Copied!</div>
 
 <script src="app.js?v=45"></script>
-<script src="features.js?v=23"></script>
+<script src="features.js?v=24"></script>
 </body>
 </html>

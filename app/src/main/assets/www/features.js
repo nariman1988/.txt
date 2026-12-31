@@ -104,6 +104,7 @@ function initCustomSelects() {
 
 function openSidebar() {
   if (!vaultUnlocked) return;
+  refreshAutofillDebug();
   byId('sidebar').classList.remove('hidden');
   byId('sidebarOverlay').classList.remove('hidden');
   byId('menuBtn').setAttribute('aria-expanded', 'true');
@@ -534,6 +535,18 @@ function syncAutofillCredentials() {
   } catch (e) {}
 }
 
+function refreshAutofillDebug() {
+  const element = byId('autofillDebugLog');
+  if (!element) return;
+  const bridge = window.AndroidVault;
+  let log = '';
+  if (bridge && typeof bridge.getAutofillDebugLog === 'function') {
+    try { log = bridge.getAutofillDebugLog() || ''; } catch (e) {}
+  }
+  element.textContent = log;
+  element.classList.toggle('hidden', !log);
+}
+
 function updateAutofillSettingVisibility() {
   const wrap = byId('autofillSettingWrap');
   if (!wrap) return;
@@ -545,6 +558,7 @@ function updateAutofillSettingVisibility() {
   if (settingsButton) {
     settingsButton.classList.toggle('hidden', !(available && autofillEnabledInStorage()));
   }
+  refreshAutofillDebug();
 }
 
 function setAutofillEnabled(on, showMessage = true) {

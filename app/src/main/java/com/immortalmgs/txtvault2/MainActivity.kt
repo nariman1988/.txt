@@ -128,6 +128,10 @@ class MainActivity : Activity() {
         }
 
         @android.webkit.JavascriptInterface
+        fun getAutofillDebugLog(): String =
+            if (Build.VERSION.SDK_INT >= 26) AutofillStore.debugLog(this@MainActivity) else ""
+
+        @android.webkit.JavascriptInterface
         fun openAutofillSettings() {
             runOnUiThread { this@MainActivity.openAutofillSettingsNative() }
         }
