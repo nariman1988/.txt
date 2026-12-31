@@ -1564,10 +1564,12 @@ async function confirmSecurityChange() {
 }
 
 const IDLE_TIMEOUT_MINUTE_LABELS = {
+  '0': 'Immediately',
   '60000': '1 minute',
   '300000': '5 minutes',
   '900000': '15 minutes',
-  '1800000': '30 minutes'
+  '1800000': '30 minutes',
+  'never': 'Never'
 };
 
 function applySecureWindow(enabled) {
@@ -1578,7 +1580,7 @@ function applySecureWindow(enabled) {
 
 function initializeVaultSettings() {
   const idleSelect = byId('idleTimeoutSelect');
-  if (idleSelect) idleSelect.value = String(VAULT_IDLE_TIMEOUT);
+  if (idleSelect) idleSelect.value = idleTimeoutStorageValue(VAULT_IDLE_TIMEOUT);
   syncCustomSelect('idleTimeoutSelect');
   const secureBox = byId('secureWindowCheckbox');
   let secureEnabled = false;
@@ -1610,15 +1612,17 @@ byId('sidebarExportBtn').addEventListener('click', openExportModal);
 byId('sidebarChangePasswordBtn').addEventListener('click', () => openSecurityModal('change'));
 byId('sidebarRemovePasswordBtn').addEventListener('click', () => openSecurityModal('remove'));
 byId('idleTimeoutSelect').addEventListener('change', event => {
-  const value = parseInt(event.target.value, 10);
-  if (IDLE_TIMEOUT_OPTIONS.indexOf(value) < 0) {
-    event.target.value = String(VAULT_IDLE_TIMEOUT);
+  const raw = event.target.value;
+  const value = raw === 'never' ? Infinity : parseInt(raw, 10);
+  if (raw !== 'never' && IDLE_TIMEOUT_OPTIONS.indexOf(value) < 0) {
+    event.target.value = idleTimeoutStorageValue(VAULT_IDLE_TIMEOUT);
+    syncCustomSelect('idleTimeoutSelect');
     return;
   }
   VAULT_IDLE_TIMEOUT = value;
-  try { localStorage.setItem(IDLE_TIMEOUT_STORAGE_KEY, String(value)); } catch (e) {}
+  try { localStorage.setItem(IDLE_TIMEOUT_STORAGE_KEY, idleTimeoutStorageValue(value)); } catch (e) {}
   scheduleIdleLock();
-  showToast(`Auto-lock set to ${IDLE_TIMEOUT_MINUTE_LABELS[String(value)]}`);
+  showToast(`Auto-lock set to ${IDLE_TIMEOUT_MINUTE_LABELS[idleTimeoutStorageValue(value)]}`);
 });
 byId('secureWindowCheckbox').addEventListener('change', event => {
   const enabled = event.target.checked;

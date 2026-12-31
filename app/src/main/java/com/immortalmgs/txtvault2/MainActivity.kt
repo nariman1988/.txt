@@ -63,6 +63,13 @@ class MainActivity : Activity() {
     private var assetLoader: WebViewAssetLoader? = null
     private var webView: WebView? = null
     private var importCallback: ValueCallback<Array<Uri>>? = null
+    // True while a system file picker (import/save) is in front of us.
+    // Picking a file is still being "in the app" for auto-lock: the
+    // pause/resume below must not start the away countdown for it
+    // (otherwise an "Immediately" auto-lock would lock the vault the
+    // moment the user returns from the picker, losing the import).
+    private var pickerOpen = false
+    private var pickerJustClosed = false
     private var pendingSaveName: String? = null
     private var pendingSaveContent: String? = null
     private var pendingEnrollPassword: String? = null
@@ -181,6 +188,7 @@ class MainActivity : Activity() {
                 // the content in the web UI fixes that; if no document
                 // picker exists we fall back to the WebView default.
                 try {
+                    pickerOpen = true
                     startActivityForResult(
                         buildImportIntent(),
                         REQUEST_IMPORT_FILE,
@@ -192,6 +200,7 @@ class MainActivity : Activity() {
                             REQUEST_IMPORT_FILE,
                         )
                     } catch (fallbackError: Exception) {
+                        pickerOpen = false
                         importCallback?.onReceiveValue(null)
                         importCallback = null
                         Toast.makeText(
@@ -272,6 +281,10 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_IMPORT_FILE || requestCode == REQUEST_SAVE_FILE) {
+            if (pickerOpen) pickerJustClosed = true
+            pickerOpen = false
+        }
         when (requestCode) {
             REQUEST_IMPORT_FILE -> handleImportResult(resultCode, data)
             REQUEST_SAVE_FILE -> {
@@ -522,8 +535,10 @@ class MainActivity : Activity() {
             putExtra(Intent.EXTRA_TITLE, pendingSaveName)
         }
         try {
+            pickerOpen = true
             startActivityForResult(intent, REQUEST_SAVE_FILE)
         } catch (e: Exception) {
+            pickerOpen = false
             clearPendingSave()
             notifyWeb("File picker unavailable — try again")
         }
@@ -576,6 +591,14 @@ class MainActivity : Activity() {
 
     private fun dispatchLifecycle(resumed: Boolean) {
         val view = webView ?: return
+        if (!resumed && pickerOpen) return
+        if (resumed && pickerJustClosed) {
+            pickerJustClosed = false
+            // Clear any away timestamp recorded while the picker was
+            // up (e.g. a visibility change), so returning from the
+            // picker never counts as time spent outside the app.
+            view.evaluateJavascript("awayStartedAt = null;", null)
+        }
         val script = if (!resumed) {
             "if (typeof handlePageHide === 'function') { handlePageHide(); }"
         } else {

@@ -9,14 +9,30 @@ var VAULT_VERSION = 2;
 // a vault moves to 600k when its master password is next changed.
 var PBKDF2_ITERATIONS = 600000;
 var IDLE_TIMEOUT_STORAGE_KEY = '.txt_idle_timeout';
-var IDLE_TIMEOUT_OPTIONS = [60 * 1000, 5 * 60 * 1000, 15 * 60 * 1000, 30 * 60 * 1000];
+// The auto-lock countdown runs ONLY from when the user leaves/closes
+// the app (pagehide/visibility + saved session timestamps on cold
+// start) — sitting inactive inside the app never locks. 0 means
+// Immediately (any absence locks on return/relaunch); Infinity
+// means Never (stored as 'never' so it round-trips through the
+// select/localStorage).
+var IDLE_TIMEOUT_OPTIONS = [0, 60 * 1000, 5 * 60 * 1000, 15 * 60 * 1000, 30 * 60 * 1000];
 var VAULT_IDLE_TIMEOUT = (function () {
   try {
-    var saved = parseInt(localStorage.getItem(IDLE_TIMEOUT_STORAGE_KEY), 10);
+    var savedRaw = localStorage.getItem(IDLE_TIMEOUT_STORAGE_KEY);
+    if (savedRaw === 'never') return Infinity;
+    var saved = parseInt(savedRaw, 10);
     if (IDLE_TIMEOUT_OPTIONS.indexOf(saved) >= 0) return saved;
   } catch (e) {}
   return 5 * 60 * 1000;
 })();
+function idleTimeoutStorageValue(timeout) {
+  return timeout === Infinity ? 'never' : String(timeout);
+}
+function autoLockAwayExpired(awayFor) {
+  // awayFor is measured only from a recorded leave; 0/Infinity make
+  // Immediately always-expired and Never never-expired here.
+  return awayFor >= VAULT_IDLE_TIMEOUT;
+}
 var SESSION_DB_NAME = 'txt-vault-session';
 var SESSION_STORE = 'sessions';
 var SESSION_ID = 'current';
@@ -587,17 +603,17 @@ function clearIdleTimer() {
 }
 
 function scheduleIdleLock() {
+  // No foreground inactivity timer: being simply inactive inside the
+  // app must never lock it. The countdown starts when the app is
+  // left/closed (awayStartedAt on hide/pagehide, closedAt/lastActiveAt
+  // in the saved session for cold starts) and is checked on return.
   clearIdleTimer();
-  if (!vaultUnlocked || document.hidden) return;
-  idleTimer = setTimeout(() => {
-    if (vaultUnlocked && !document.hidden) lockVault();
-  }, VAULT_IDLE_TIMEOUT);
 }
 
 function noteActivity() {
   if (!vaultUnlocked) return;
   const now = Date.now();
-  if (awayStartedAt && now - awayStartedAt >= VAULT_IDLE_TIMEOUT) {
+  if (awayStartedAt && autoLockAwayExpired(now - awayStartedAt)) {
     lockVault();
     return;
   }
@@ -620,8 +636,7 @@ function handleVisibilityChange() {
     saveSession(awayStartedAt);
     return;
   }
-  const awayFor = awayStartedAt ? Date.now() - awayStartedAt : 0;
-  if (awayFor >= VAULT_IDLE_TIMEOUT) {
+  if (awayStartedAt && autoLockAwayExpired(Date.now() - awayStartedAt)) {
     lockVault();
     return;
   }
@@ -643,8 +658,7 @@ function handlePageShow(event) {
     initialize();
     return;
   }
-  const awayFor = awayStartedAt ? Date.now() - awayStartedAt : 0;
-  if (awayFor >= VAULT_IDLE_TIMEOUT) {
+  if (awayStartedAt && autoLockAwayExpired(Date.now() - awayStartedAt)) {
     lockVault();
     return;
   }
