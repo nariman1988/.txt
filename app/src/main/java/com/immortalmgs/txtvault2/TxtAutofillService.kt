@@ -138,9 +138,12 @@ class TxtAutofillService : AutofillService() {
             // FLAG_SAVE_ON_ALL_VIEWS_INVISIBLE matters on the web,
             // where the autofill context is not always committed at
             // submit time.
+            val triggerIds = mutableListOf<AutofillId>()
+            usernameField?.let { triggerIds.add(it.id) }
+            triggerIds.add(passwordField.id)
             val saveInfo = SaveInfo.Builder(
                 SaveInfo.SAVE_DATA_TYPE_PASSWORD,
-                arrayOfNotNull(usernameField?.id, passwordField.id),
+                triggerIds.toTypedArray(),
             )
                 .setFlags(SaveInfo.FLAG_SAVE_ON_ALL_VIEWS_INVISIBLE)
                 .build()
