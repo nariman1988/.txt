@@ -86,11 +86,12 @@ class TxtAutofillService : AutofillService() {
             val structure = contexts.last().structure
             val fields = mutableListOf<FoundField>()
             val domains = mutableListOf<String>()
+            val fillable = mutableListOf<String>()
             var targetPackage: String? = structure.activityComponent?.packageName
             for (i in 0 until structure.windowNodeCount) {
                 val root = structure.getWindowNodeAt(i).rootViewNode ?: continue
                 if (targetPackage == null) targetPackage = root.idPackage
-                collect(root, fields, domains)
+                collect(root, fields, domains, fillable)
             }
             if (targetPackage == packageName) {
                 // Never offer our own logins inside .txt itself; the
@@ -113,6 +114,12 @@ class TxtAutofillService : AutofillService() {
                     AutofillStore.appendLog(
                         this,
                         "classified: " + fields.joinToString(" | ") { it.descriptor },
+                    )
+                }
+                if (fillable.isNotEmpty()) {
+                    AutofillStore.appendLog(
+                        this,
+                        "fillable: " + fillable.joinToString(" | ").take(1200),
                     )
                 }
                 callback.onSuccess(null)
@@ -138,9 +145,11 @@ class TxtAutofillService : AutofillService() {
             // FLAG_SAVE_ON_ALL_VIEWS_INVISIBLE matters on the web,
             // where the autofill context is not always committed at
             // submit time.
+            val usernameFields = fieldsToFill(fields, FieldKind.USERNAME)
+            val passwordFields = fieldsToFill(fields, FieldKind.PASSWORD)
             val triggerIds = mutableListOf<AutofillId>()
-            usernameField?.let { triggerIds.add(it.id) }
-            triggerIds.add(passwordField.id)
+            triggerIds.addAll(usernameFields.map { it.id })
+            triggerIds.addAll(passwordFields.map { it.id })
             val saveInfo = SaveInfo.Builder(
                 SaveInfo.SAVE_DATA_TYPE_PASSWORD,
                 triggerIds.toTypedArray(),
@@ -153,23 +162,39 @@ class TxtAutofillService : AutofillService() {
                 "picked U[${usernameField?.descriptor ?: "-"}] " +
                     "P[${passwordField.descriptor}]",
             )
+            if (fillable.isNotEmpty()) {
+                AutofillStore.appendLog(
+                    this,
+                    "fillable: " + fillable.joinToString(" | ").take(1200),
+                )
+            }
             var added = 0
             for (credential in ordered) {
                 if (added >= MAX_DATASETS) break
                 val dataset = Dataset.Builder()
                 val username = credential.username.ifEmpty { credential.email }
-                if (usernameField != null && username.isNotEmpty()) {
+                val presentation = makePresentation(credential)
+                // Fill EVERY strongly-marked field of each kind (e.g.
+                // password + confirm-password, or a duplicated tree):
+                // sending the value to only the first classified field
+                // can miss the real input entirely when another
+                // password-like node comes first in Chrome's tree.
+                if (username.isNotEmpty()) {
+                    usernameFields.forEach { field ->
+                        dataset.setValue(
+                            field.id,
+                            AutofillValue.forText(username),
+                            presentation,
+                        )
+                    }
+                }
+                passwordFields.forEach { field ->
                     dataset.setValue(
-                        usernameField.id,
-                        AutofillValue.forText(username),
-                        makePresentation(credential),
+                        field.id,
+                        AutofillValue.forText(credential.password),
+                        presentation,
                     )
                 }
-                dataset.setValue(
-                    passwordField.id,
-                    AutofillValue.forText(credential.password),
-                    makePresentation(credential),
-                )
                 responseBuilder.addDataset(dataset.build())
                 added++
             }
@@ -202,16 +227,14 @@ class TxtAutofillService : AutofillService() {
             for (i in 0 until structure.windowNodeCount) {
                 val root = structure.getWindowNodeAt(i).rootViewNode ?: continue
                 if (targetPackage == null) targetPackage = root.idPackage
-                collect(root, fields, domains)
+                collect(root, fields, domains, mutableListOf())
             }
             if (targetPackage == null || targetPackage == packageName) {
                 callback.onSuccess()
                 return
             }
-            val usernameValue =
-                pickField(fields, FieldKind.USERNAME)?.value ?: ""
-            val passwordValue =
-                pickField(fields, FieldKind.PASSWORD)?.value ?: ""
+            val usernameValue = fieldValue(fields, FieldKind.USERNAME)
+            val passwordValue = fieldValue(fields, FieldKind.PASSWORD)
             val domain = domains.firstOrNull()?.let { normalizeHost(it) } ?: ""
             if (passwordValue.isEmpty()) {
                 AutofillStore.appendLog(
@@ -256,12 +279,30 @@ class TxtAutofillService : AutofillService() {
         fields.firstOrNull { it.kind == kind && it.strong }
             ?: fields.firstOrNull { it.kind == kind }
 
+    /** Fields a dataset should fill for [kind]: every strong match,
+     *  or just the first weak one when nothing strong exists. */
+    private fun fieldsToFill(fields: List<FoundField>, kind: FieldKind): List<FoundField> {
+        val strong = fields.filter { it.kind == kind && it.strong }
+        return if (strong.isNotEmpty()) {
+            strong
+        } else {
+            fields.filter { it.kind == kind }.take(1)
+        }
+    }
+
+    private fun fieldValue(fields: List<FoundField>, kind: FieldKind): String {
+        val ordered = fields.filter { it.kind == kind && it.strong } +
+            fields.filter { it.kind == kind && !it.strong }
+        return ordered.firstOrNull { it.value.isNotEmpty() }?.value ?: ""
+    }
+
     // ---------------------------------------------------------------- parsing
 
     private fun collect(
         node: AssistStructure.ViewNode,
         fields: MutableList<FoundField>,
         domains: MutableList<String>,
+        fillable: MutableList<String>,
     ) {
         val webDomain = node.webDomain
         if (!webDomain.isNullOrEmpty() && !domains.contains(webDomain)) {
@@ -287,21 +328,51 @@ class TxtAutofillService : AutofillService() {
         // hints/HTML attributes/id/hint text below.
         val autofillId = node.autofillId
         if (autofillId != null) {
-            classify(node)?.let { classification ->
+            val classification = classify(node)
+            fillable.add(classification?.descriptor ?: describeNode(node))
+            classification?.let {
                 fields.add(
                     FoundField(
                         id = autofillId,
-                        kind = classification.kind,
-                        strong = classification.strong,
+                        kind = it.kind,
+                        strong = it.strong,
                         value = node.text?.toString() ?: "",
-                        descriptor = classification.descriptor,
+                        descriptor = it.descriptor,
                     ),
                 )
             }
         }
         for (i in 0 until node.childCount) {
-            collect(node.getChildAt(i), fields, domains)
+            collect(node.getChildAt(i), fields, domains, fillable)
         }
+    }
+
+    /** Metadata-only descriptor for a fillable node we could not
+     *  classify (never its value), for the diagnostic log. */
+    private fun describeNode(node: AssistStructure.ViewNode): String {
+        val hints = node.autofillHints?.mapNotNull { it?.lowercase(Locale.US) } ?: emptyList()
+        val attrs = mutableMapOf<String, String>()
+        node.htmlInfo?.attributes?.forEach { attribute ->
+            val keyName = (attribute.first ?: "").lowercase(Locale.US)
+            if (keyName == "type" || keyName == "name" || keyName == "id" ||
+                keyName == "autocomplete"
+            ) {
+                attrs[keyName] = (attribute.second ?: "").lowercase(Locale.US)
+            }
+        }
+        val descriptor = listOf(
+            "hints=${hints.joinToString(",")}",
+            if ((attrs["type"] ?: "").isNotEmpty()) "type=${attrs["type"]}" else "",
+            if ((attrs["autocomplete"] ?: "").isNotEmpty()) "ac=${attrs["autocomplete"]}" else "",
+            if ((attrs["name"] ?: "").isNotEmpty()) "name=${attrs["name"]}" else "",
+            if ((attrs["id"] ?: "").isNotEmpty()) "idattr=${attrs["id"]}" else "",
+            if ((node.idEntry ?: "").isNotEmpty()) "entry=${node.idEntry}" else "",
+            if ((node.hint ?: "").isNotEmpty()) "hint=${node.hint}" else "",
+            if ((node.className ?: "").isNotEmpty()) "cls=${node.className}" else "",
+        ).filter { it.isNotEmpty() }.joinToString(" ")
+            .replace(Regex("[\\r\\n]+"), " ")
+            .take(140)
+        return "?$descriptor"
     }
 
     private fun classify(node: AssistStructure.ViewNode): Classification? {
