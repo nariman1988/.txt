@@ -44,6 +44,7 @@ class TxtAutofillService : AutofillService() {
         val label: String,
         val username: String,
         val email: String,
+        val phone: String,
         val password: String,
     )
 
@@ -171,32 +172,43 @@ class TxtAutofillService : AutofillService() {
             var added = 0
             for (credential in ordered) {
                 if (added >= MAX_DATASETS) break
-                val dataset = Dataset.Builder()
-                val username = credential.username.ifEmpty { credential.email }
-                val presentation = makePresentation(credential)
-                // Fill EVERY strongly-marked field of each kind (e.g.
-                // password + confirm-password, or a duplicated tree):
-                // sending the value to only the first classified field
-                // can miss the real input entirely when another
-                // password-like node comes first in Chrome's tree.
-                if (username.isNotEmpty()) {
-                    usernameFields.forEach { field ->
+                // One dataset variant per identity value the user
+                // stored for this login (username / email / phone):
+                // the service decides WHERE the password goes, the
+                // user picks WHICH identity fills the other field —
+                // e.g. the email variant on a site that wants an
+                // email, the username variant elsewhere. Every
+                // variant carries the same password.
+                val identities = identityValues(credential)
+                val variants = if (identities.isEmpty()) listOf("") else identities
+                for (identity in variants) {
+                    if (added >= MAX_DATASETS) break
+                    val dataset = Dataset.Builder()
+                    val presentation = makePresentation(credential, identity)
+                    // Fill EVERY strongly-marked field of each kind (e.g.
+                    // password + confirm-password, or a duplicated tree):
+                    // sending the value to only the first classified field
+                    // can miss the real input entirely when another
+                    // password-like node comes first in Chrome's tree.
+                    if (identity.isNotEmpty()) {
+                        usernameFields.forEach { field ->
+                            dataset.setValue(
+                                field.id,
+                                AutofillValue.forText(identity),
+                                presentation,
+                            )
+                        }
+                    }
+                    passwordFields.forEach { field ->
                         dataset.setValue(
                             field.id,
-                            AutofillValue.forText(username),
+                            AutofillValue.forText(credential.password),
                             presentation,
                         )
                     }
+                    responseBuilder.addDataset(dataset.build())
+                    added++
                 }
-                passwordFields.forEach { field ->
-                    dataset.setValue(
-                        field.id,
-                        AutofillValue.forText(credential.password),
-                        presentation,
-                    )
-                }
-                responseBuilder.addDataset(dataset.build())
-                added++
             }
             AutofillStore.appendLog(
                 this,
@@ -452,6 +464,7 @@ class TxtAutofillService : AutofillService() {
                     label = item.optString("label"),
                     username = item.optString("username"),
                     email = item.optString("email"),
+                    phone = item.optString("phone"),
                     password = item.optString("password"),
                 )
                 if (credential.password.isEmpty()) null else credential
@@ -499,12 +512,20 @@ class TxtAutofillService : AutofillService() {
         }
     }
 
-    private fun makePresentation(credential: Credential): RemoteViews {
+    /** Distinct identity values stored for a login, in picker order. */
+    private fun identityValues(credential: Credential): List<String> =
+        listOf(credential.username, credential.email, credential.phone)
+            .filter { it.isNotEmpty() }
+            .distinct()
+
+    private fun makePresentation(credential: Credential, identity: String): RemoteViews {
         val title = credential.site.ifBlank { credential.label }
             .ifBlank { credential.host }
             .ifBlank { "Login" }
         val subtitle = listOf(
-            credential.username.ifEmpty { credential.email },
+            identity.ifEmpty {
+                credential.username.ifEmpty { credential.email.ifEmpty { credential.phone } }
+            },
             credential.label,
             credential.host,
         ).filter { it.isNotBlank() }.distinct().joinToString(" • ")

@@ -517,8 +517,13 @@ function autofillCredentialsList() {
         url: entry.url || '',
         host: autofillHostFromUrl(entry.url),
         label: account.label || entry.accountLabel || '',
-        username: autofillFieldValue(fields, ['username', 'user', 'login', 'email', 'e-mail', 'mail']),
+        // Keep the identity values separate: the autofill service
+        // offers each login once per value (username / email /
+        // phone) and the user picks the one the site expects,
+        // always with the same password.
+        username: autofillFieldValue(fields, ['username', 'user', 'login']),
         email: autofillFieldValue(fields, ['email', 'e-mail', 'mail']),
+        phone: autofillFieldValue(fields, ['phone', 'phone number', 'mobile', 'mobile number', 'telephone', 'tel']),
         password: account.password || ''
       });
     });
