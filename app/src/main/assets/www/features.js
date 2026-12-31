@@ -507,6 +507,20 @@ function autofillFieldValue(fields, labels) {
   return '';
 }
 
+function autofillIdentityValue(fields, kind) {
+  const patterns = {
+    username: ['user', 'login'],
+    email: ['mail'],
+    phone: ['phone', 'mobile', 'tel']
+  }[kind] || [];
+  const found = (fields || []).find(field => {
+    if (!field || !field.value) return false;
+    const label = String(field.label || '').trim().toLowerCase();
+    return patterns.some(pattern => label.includes(pattern));
+  });
+  return found ? found.value : '';
+}
+
 function autofillCredentialsList() {
   const list = [];
   entries.forEach(entry => {
@@ -520,10 +534,11 @@ function autofillCredentialsList() {
         // Keep the identity values separate: the autofill service
         // offers each login once per value (username / email /
         // phone) and the user picks the one the site expects,
-        // always with the same password.
-        username: autofillFieldValue(fields, ['username', 'user', 'login']),
-        email: autofillFieldValue(fields, ['email', 'e-mail', 'mail']),
-        phone: autofillFieldValue(fields, ['phone', 'phone number', 'mobile', 'mobile number', 'telephone', 'tel']),
+        // always with the same password. Labels are matched by
+        // containment so "E-mail address", "Phone number" etc. work.
+        username: autofillIdentityValue(fields, 'username'),
+        email: autofillIdentityValue(fields, 'email'),
+        phone: autofillIdentityValue(fields, 'phone'),
         password: account.password || ''
       });
     });
