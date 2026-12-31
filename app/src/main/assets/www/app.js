@@ -56,6 +56,8 @@ var sessionDbPromise = null;
 var sessionQueue = Promise.resolve();
 var lastSessionTouch = 0;
 var initializeVersion = 0;
+var fingerprintAutoPromptTimer = null;
+var fingerprintAutoPromptAttempted = false;
 
 function byId(id) {
   return document.getElementById(id);
@@ -519,6 +521,7 @@ function showUnlockScreen() {
   byId('lockedHome').classList.add('hidden');
   configureAuthForm('unlock');
   byId('lockScreen').classList.remove('hidden');
+  scheduleFingerprintAutoPrompt();
   setTimeout(() => byId('masterInput').focus(), 50);
 }
 
@@ -541,28 +544,10 @@ function showPlainUnlockScreen() {
   byId('noMasterWarning').textContent = 'This vault has no master password. Entries are stored unencrypted on this device.';
   byId('authTitle').textContent = 'Vault Locked';
   byId('authSubtitle').textContent = 'Open your password-free vault';
-  byId('authActionBtn').textContent = 'Unlock vault';
+  byId('authActionBtn').textContent = 'Open vault';
   byId('authActionBtn').disabled = false;
   byId('authHint').textContent = 'No master password is required. Your entries remain unencrypted.';
   byId('lockScreen').classList.remove('hidden');
-}
-
-function hasValidPlainSession() {
-  if (localStorage.getItem(SESSION_INVALID_KEY)) return false;
-  const raw = localStorage.getItem(PLAIN_SESSION_KEY);
-  if (!raw) return true;
-  try {
-    const session = JSON.parse(raw);
-    const referenceTime = session.closedAt || session.lastActiveAt || 0;
-    if (!referenceTime || Date.now() - referenceTime >= VAULT_IDLE_TIMEOUT) {
-      clearSession();
-      return false;
-    }
-    return true;
-  } catch (error) {
-    clearSession();
-    return false;
-  }
 }
 
 function showLockedHome(mode = 'unlock') {
@@ -576,7 +561,7 @@ function showLockedHome(mode = 'unlock') {
     : (vaultMode === 'plain'
       ? 'Open your password-free vault. Entries are stored unencrypted on this device.'
       : 'Enter your master password to view your passwords.');
-  byId('lockedHomeUnlockBtn').textContent = setup ? 'Set up vault' : 'Unlock vault';
+  byId('lockedHomeUnlockBtn').textContent = setup ? 'Set up vault' : (vaultMode === 'plain' ? 'Open vault' : 'Unlock vault');
   byId('lockScreen').classList.add('hidden');
   byId('lockedHome').classList.remove('hidden');
   setAppVisible(false);
@@ -585,6 +570,8 @@ function showLockedHome(mode = 'unlock') {
 function showApp() {
   vaultUnlocked = true;
   awayStartedAt = null;
+  fingerprintAutoPromptAttempted = false;
+  if (fingerprintAutoPromptTimer) { clearTimeout(fingerprintAutoPromptTimer); fingerprintAutoPromptTimer = null; }
   byId('lockScreen').classList.add('hidden');
   byId('lockedHome').classList.add('hidden');
   setAppVisible(true);
@@ -670,6 +657,7 @@ function handlePageShow(event) {
 }
 
 function lockVault() {
+  fingerprintAutoPromptAttempted = false;
   if (typeof resetVaultFeatures === 'function') resetVaultFeatures();
   closeModal();
   if (typeof resetDeleteConfirmation === 'function') resetDeleteConfirmation();
@@ -716,6 +704,7 @@ function lockVault() {
 function backFromLock() {
   const wasSetup = authMode === 'setup';
   clearAuthInputs();
+  fingerprintAutoPromptAttempted = false;
   // Back must never reveal the vault, even if state was restored unexpectedly.
   if (!wasSetup && vaultUnlocked) lockVault();
   byId('lockScreen').classList.add('hidden');
@@ -881,6 +870,22 @@ function updateFingerprintUnlockButton() {
     show = false;
   }
   button.classList.toggle('hidden', !show);
+  return show;
+}
+
+// When fingerprint unlock is turned on, the lock/open screen offers it
+// automatically: the system prompt appears once shortly after the
+// screen shows (the Use fingerprint button stays there afterwards).
+function scheduleFingerprintAutoPrompt() {
+  if (fingerprintAutoPromptTimer) clearTimeout(fingerprintAutoPromptTimer);
+  fingerprintAutoPromptTimer = setTimeout(() => {
+    fingerprintAutoPromptTimer = null;
+    if (vaultUnlocked || authMode !== 'unlock' || fingerprintAutoPromptAttempted) return;
+    if (byId('lockScreen').classList.contains('hidden')) return;
+    if (!updateFingerprintUnlockButton()) return;
+    fingerprintAutoPromptAttempted = true;
+    requestFingerprintUnlock();
+  }, 500);
 }
 
 function requestFingerprintUnlock() {
@@ -904,7 +909,7 @@ function onFingerprintUnlockResult(success, value) {
       const box = byId('fingerprintToggle');
       if (box) box.checked = false;
       updateFingerprintUnlockButton();
-      showAuthError('Fingerprint unlock is no longer available. Please use your master password — you can turn it on again in the sidebar.');
+showAuthError('Fingerprint unlock is no longer available. Please use your master password — you can turn it on again in the sidebar.');
     } else if (value) {
       showAuthError(value);
     }
@@ -1191,6 +1196,10 @@ function renderEntryDetails() {
 }
 
 function handleAndroidBack() {
+  if (document.querySelector('[data-custom-select].open')) {
+    if (typeof closeCustomSelects === 'function') closeCustomSelects();
+    return true;
+  }
   if (!byId('deleteModal').classList.contains('hidden')) {
     closeDeleteConfirmation();
     return true;
@@ -2538,12 +2547,11 @@ async function initialize() {
   }
   vaultMode = vaultRecord.mode === 'plain' ? 'plain' : 'encrypted';
   if (vaultMode === 'plain') {
-    if (!hasValidPlainSession()) {
-      clearSession();
-      showPlainUnlockScreen();
-      return;
-    }
-    unlockPlainVault();
+    // A password-free vault stops at the Open vault screen on every
+    // cold start, as it did before the plain-session shortcut that
+    // skipped it: tap Open vault, or use fingerprint when turned on.
+    clearSession();
+    showPlainUnlockScreen();
     return;
   }
 

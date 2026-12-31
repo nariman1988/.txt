@@ -21,7 +21,7 @@
 <title>.txt</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=46">
+<link rel="stylesheet" href="styles.css?v=47">
 </head>
 <body>
 
@@ -125,13 +125,24 @@
       <label class="field-label" for="genPasswordReference">Password reference (optional)</label>
       <input id="genPasswordReference" class="input big-input" type="text" placeholder="e.g. gmail, github…" autocomplete="off">
       <p class="generator-explain">Optional. If you add one, it becomes the main layout of the password (only a few letters are swapped for numbers/signs) and fills Website / App when you tap Add password. Leave it empty for a fully random password.</p>
-      <label class="field-label" for="genPasswordStrength">Strength preset</label>
-      <select id="genPasswordStrength" class="input styled-select">
+      <label class="field-label" for="genPasswordStrengthBtn">Strength preset</label>
+<div class="custom-select " data-custom-select="genPasswordStrength">
+        <button type="button" class="custom-select-btn" id="genPasswordStrengthBtn" aria-haspopup="listbox" aria-expanded="false" aria-controls="genPasswordStrengthMenu">
+          <span class="custom-select-label">Good</span><span class="custom-select-chevron" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
+        </button>
+        <div class="custom-select-menu hidden" id="genPasswordStrengthMenu" role="listbox" aria-label="Strength preset">
+        <button type="button" class="custom-select-option" data-value="weak" role="option" aria-selected="false"><span>Weak</span><span class="custom-select-check" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg></span></button>
+        <button type="button" class="custom-select-option" data-value="fair" role="option" aria-selected="false"><span>Fair</span><span class="custom-select-check" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg></span></button>
+        <button type="button" class="custom-select-option" data-value="good" role="option" aria-selected="true"><span>Good</span><span class="custom-select-check" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg></span></button>
+        <button type="button" class="custom-select-option" data-value="strong" role="option" aria-selected="false"><span>Strong</span><span class="custom-select-check" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg></span></button>
+        </div>
+        <select id="genPasswordStrength" class="custom-select-native hidden" tabindex="-1" aria-hidden="true">
         <option value="weak">Weak</option>
         <option value="fair">Fair</option>
         <option value="good" selected>Good</option>
         <option value="strong">Strong</option>
-      </select>
+        </select>
+      </div>
       <div class="generator-preset-notes">
         <span><strong>Weak</strong> 8 characters</span>
         <span><strong>Fair</strong> 10 · capital + digits</span>
@@ -282,35 +293,32 @@
       <svg class="icon theme-icon theme-icon-sun" width="19" height="19" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.66 6.34l1.41-1.41"/></svg>
       <span class="theme-toggle-label">Dark mode</span>
     </button>
-    <div class="sidebar-section-label">Password generator</div>
-    <div class="sidebar-generator">
-      <label class="field-label" for="sidebarPasswordReference">Password reference (optional)</label>
-      <input id="sidebarPasswordReference" class="input" type="text" placeholder="e.g. gmail, github…" autocomplete="off">
-      <p class="sidebar-hint">Your word becomes the password's main layout — a few letters swap for numbers/signs. <button type="button" class="see-more-btn" data-expand-target="sidebarGeneratorHintFull" aria-expanded="false">…see more</button></p>
-      <p id="sidebarGeneratorHintFull" class="sidebar-hint-full hidden">Optional. If you add one, it becomes the main layout of the password (only a few letters are swapped for numbers/signs) and fills Website / App when you tap Add password. Leave it empty for a fully random password.</p>
-      <label class="field-label" for="sidebarPasswordStrength">Strength preset</label>
-      <select id="sidebarPasswordStrength" class="input styled-select">
-        <option value="weak">Weak</option>
-        <option value="fair">Fair</option>
-        <option value="good" selected>Good</option>
-        <option value="strong">Strong</option>
-      </select>
-      <button class="sidebar-item sidebar-generate-btn" id="openGeneratorTabBtn" type="button">Open password generator</button>
-    </div>
+    <button class="sidebar-item" id="openGeneratorTabBtn" type="button">Password generator</button>
     <div class="sidebar-section-label">Security</div>
     <button class="sidebar-item" id="sidebarChangePasswordBtn" type="button">Change master password</button>
     <button class="sidebar-item" id="sidebarRemovePasswordBtn" type="button">Remove master password</button>
-    <label class="field-label" for="idleTimeoutSelect">Auto-lock after</label>
-    <select id="idleTimeoutSelect" class="input sidebar-select styled-select">
-      <option value="60000">1 minute</option>
-      <option value="300000" selected>5 minutes</option>
-      <option value="900000">15 minutes</option>
-      <option value="1800000">30 minutes</option>
-    </select>
+    <label class="field-label" for="idleTimeoutSelectBtn">Auto-lock after</label>
+    <div class="custom-select sidebar-select" data-custom-select="idleTimeoutSelect">
+        <button type="button" class="custom-select-btn" id="idleTimeoutSelectBtn" aria-haspopup="listbox" aria-expanded="false" aria-controls="idleTimeoutSelectMenu">
+          <span class="custom-select-label">5 minutes</span><span class="custom-select-chevron" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
+        </button>
+        <div class="custom-select-menu hidden" id="idleTimeoutSelectMenu" role="listbox" aria-label="Auto-lock after">
+        <button type="button" class="custom-select-option" data-value="60000" role="option" aria-selected="false"><span>1 minute</span><span class="custom-select-check" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg></span></button>
+        <button type="button" class="custom-select-option" data-value="300000" role="option" aria-selected="true"><span>5 minutes</span><span class="custom-select-check" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg></span></button>
+        <button type="button" class="custom-select-option" data-value="900000" role="option" aria-selected="false"><span>15 minutes</span><span class="custom-select-check" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg></span></button>
+        <button type="button" class="custom-select-option" data-value="1800000" role="option" aria-selected="false"><span>30 minutes</span><span class="custom-select-check" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg></span></button>
+        </div>
+        <select id="idleTimeoutSelect" class="custom-select-native hidden" tabindex="-1" aria-hidden="true">
+        <option value="60000">1 minute</option>
+        <option value="300000" selected>5 minutes</option>
+        <option value="900000">15 minutes</option>
+        <option value="1800000">30 minutes</option>
+        </select>
+      </div>
     <label class="sidebar-check" for="secureWindowCheckbox"><input type="checkbox" id="secureWindowCheckbox"> Block screenshots &amp; screen recording</label>
     <div id="fingerprintSettingWrap">
       <label class="sidebar-check" for="fingerprintToggle"><input type="checkbox" id="fingerprintToggle"> Fingerprint unlock</label>
-      <p class="sidebar-hint">Confirm your master password once to turn it on — then unlock with your fingerprint instead of typing. Only works when a master password is set; the password always still works too.</p>
+      <p class="sidebar-hint">Confirm your master password once to turn it on — then the lock screen offers fingerprint unlock automatically. Only works when a master password is set; the password always still works too.</p>
     </div>
     <div class="sidebar-bottom">
       <div class="sidebar-version">.txt v1.4.13</div>
@@ -372,8 +380,8 @@
         <label class="field-label" for="importText">Paste export text</label>
         <textarea id="importText" class="input export-text" rows="6" placeholder="Paste a .txt, .json or .csv export here"></textarea>
         <label class="field-label import-text-label" for="importFile">Or choose an export file</label>
-        <input id="importFile" class="input" type="file" accept=".txt,.json,.csv,text/plain,text/csv,application/json">
-        <p class="export-info" id="importInfo">Paste readable text or choose a .txt, .json or .csv export. Encrypted .txt files need their export password. Text looks like Site -&gt; password; CSV files use name,url,username,password columns.</p>
+        <input id="importFile" class="input" type="file" accept=".txt,.json,.csv,text/plain,text/csv,text/comma-separated-values,application/json">
+        <p class="export-info" id="importInfo">Paste readable text or choose a .txt, .json or .csv export — the file chooser can browse every folder on your phone. Encrypted .txt files need their export password. Text looks like Site -&gt; password; CSV files use name,url,username,password columns.</p>
         <div id="importPasswordWrap" class="auth-input-wrap hidden">
           <input id="importPassword" class="input" type="password" placeholder="Export password" aria-label="Export password" autocomplete="current-password">
           <button class="auth-show-btn" id="importShowBtn" type="button">Show</button>
@@ -426,8 +434,8 @@
         <button class="close-btn" type="button" data-close="fingerprintModal" aria-label="Close"><svg class="icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
       </div>
       <div class="modal-single">
-        <p class="export-info">Enter your current master password, then confirm with your fingerprint. Android seals your password inside a protected key that can only be read after a successful fingerprint — the password itself is never stored by the app in plain form.</p>
-        <div class="auth-input-wrap">
+        <p class="export-info" id="fingerprintInfo">Enter your current master password, then confirm with your fingerprint. Android seals your password inside a protected key that can only be read after a successful fingerprint — the password itself is never stored by the app in plain form.</p>
+        <div class="auth-input-wrap" id="fingerprintPasswordWrap">
           <input id="fingerprintConfirmPassword" class="input" type="password" placeholder="Current master password" aria-label="Current master password" autocomplete="current-password">
           <button class="auth-show-btn" id="fingerprintShowBtn" type="button">Show</button>
         </div>
@@ -484,7 +492,7 @@
 </div>
 <div id="toast" class="toast hidden" role="status">Copied!</div>
 
-<script src="app.js?v=42"></script>
-<script src="features.js?v=20"></script>
+<script src="app.js?v=43"></script>
+<script src="features.js?v=21"></script>
 </body>
 </html>

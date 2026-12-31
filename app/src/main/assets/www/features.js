@@ -25,6 +25,83 @@ function clearFeatureError(id) {
   element.classList.add('hidden');
 }
 
+// Custom dropdowns: a themed button + menu replaces the native
+// <select> popup (which phones render in ugly system styling). A
+// hidden native select keeps the same id, so existing code reading
+// .value / listening for 'change' keeps working unchanged. Picking an
+// option sets the native value and dispatches a real change event.
+function closeCustomSelects() {
+  document.querySelectorAll('[data-custom-select].open').forEach(wrapper => {
+    wrapper.classList.remove('open');
+    const button = wrapper.querySelector('.custom-select-btn');
+    const menu = wrapper.querySelector('.custom-select-menu');
+    if (button) button.setAttribute('aria-expanded', 'false');
+    if (menu) menu.classList.add('hidden');
+  });
+}
+
+function syncCustomSelect(selectId) {
+  const native = byId(selectId);
+  if (!native) return;
+  const wrapper = document.querySelector('[data-custom-select="' + selectId + '"]');
+  if (!wrapper) return;
+  const label = wrapper.querySelector('.custom-select-label');
+  const selected = native.options && native.options[native.selectedIndex];
+  if (label && selected) label.textContent = selected.textContent.trim();
+  wrapper.querySelectorAll('.custom-select-option').forEach(option => {
+    const isSelected = option.dataset.value === native.value;
+    option.classList.toggle('selected', isSelected);
+    option.setAttribute('aria-selected', String(isSelected));
+  });
+}
+
+function initCustomSelects() {
+  document.querySelectorAll('[data-custom-select]').forEach(wrapper => {
+    const selectId = wrapper.dataset.customSelect;
+    const native = byId(selectId);
+    const button = wrapper.querySelector('.custom-select-btn');
+    const menu = wrapper.querySelector('.custom-select-menu');
+    if (!native || !button || !menu) return;
+    button.addEventListener('click', event => {
+      event.stopPropagation();
+      const willOpen = menu.classList.contains('hidden');
+      closeCustomSelects();
+      if (willOpen) {
+        menu.classList.remove('hidden');
+        wrapper.classList.add('open');
+        button.setAttribute('aria-expanded', 'true');
+      }
+    });
+    menu.querySelectorAll('.custom-select-option').forEach(option => {
+      option.addEventListener('click', event => {
+        event.stopPropagation();
+        const value = option.dataset.value;
+        closeCustomSelects();
+        if (native.value !== value) {
+          native.value = value;
+          syncCustomSelect(selectId);
+          native.dispatchEvent(new Event('change', { bubbles: true }));
+        } else {
+          syncCustomSelect(selectId);
+        }
+        button.focus();
+      });
+    });
+    native.addEventListener('change', () => syncCustomSelect(selectId));
+    syncCustomSelect(selectId);
+  });
+  document.addEventListener('click', event => {
+    if (!event.target.closest || !event.target.closest('[data-custom-select]')) closeCustomSelects();
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key !== 'Escape') return;
+    if (document.querySelector('[data-custom-select].open')) {
+      closeCustomSelects();
+      event.stopPropagation();
+    }
+  }, true);
+}
+
 function openSidebar() {
   if (!vaultUnlocked) return;
   byId('sidebar').classList.remove('hidden');
@@ -33,6 +110,7 @@ function openSidebar() {
 }
 
 function closeSidebar() {
+  if (typeof closeCustomSelects === 'function') closeCustomSelects();
   byId('sidebar').classList.add('hidden');
   byId('sidebarOverlay').classList.add('hidden');
   byId('menuBtn').setAttribute('aria-expanded', 'false');
@@ -43,8 +121,6 @@ let generatorReturnTo = 'main';
 function openGeneratorTab() {
   if (!vaultUnlocked) return;
   closeSidebar();
-  byId('genPasswordReference').value = byId('sidebarPasswordReference').value;
-  byId('genPasswordStrength').value = byId('sidebarPasswordStrength').value;
   generatorReturnTo = detailEntryId ? 'details' : 'main';
   byId('vaultMain').classList.add('hidden');
   byId('entryDetailTab').classList.add('hidden');
@@ -66,10 +142,9 @@ function closeGeneratorTab() {
 function resetSidebarGenerator() {
   sidebarGeneratedPassword = '';
   sidebarGeneratedReference = '';
-  byId('sidebarPasswordReference').value = '';
-  byId('sidebarPasswordStrength').value = 'good';
   byId('genPasswordReference').value = '';
   byId('genPasswordStrength').value = 'good';
+  syncCustomSelect('genPasswordStrength');
   byId('genGeneratedPassword').value = '';
   byId('genGeneratedPasswordWrap').classList.add('hidden');
   clearFeatureError('genGeneratorError');
@@ -1256,7 +1331,7 @@ function updateImportSource(text = byId('importText').value, showErrors = false)
   if (!source.trim()) {
     pendingImport = null;
     byId('importPasswordWrap').classList.add('hidden');
-    byId('importInfo').textContent = 'Paste export text or choose a .txt, .json or .csv file. Text accepts Site -> password or Site: password; CSV files use columns such as name,url,username,password.';
+    byId('importInfo').textContent = 'Paste export text or choose a .txt, .json or .csv file — the chooser can browse every folder on your phone. Text accepts Site -> password or Site: password; CSV files use columns such as name,url,username,password.';
     return;
   }
   try {
@@ -1297,7 +1372,7 @@ async function handleImportFile() {
   } catch (error) {
     if (request !== importFileRequest) return;
     pendingImport = null;
-    showFeatureError('importError', 'Could not read that file. You can also paste its text below.');
+    showFeatureError('importError', 'Could not read that file. Choose a .txt, .json or .csv export, or paste its text below.');
   }
 }
 
@@ -1470,6 +1545,10 @@ async function confirmSecurityChange() {
       localStorage.removeItem(SESSION_INVALID_KEY);
       clearSession();
       saveSession(null);
+      // The sealed fingerprint credential held the old password (or
+      // the plain-vault sentinel); wipe it so a stale credential can
+      // never be offered on the lock screen again.
+      disableFingerprintUnlock(false);
       closeFeatureModal('securityModal');
       showApp();
       showToast(mode === 'set' ? 'Master password set' : 'Master password changed');
@@ -1500,6 +1579,7 @@ function applySecureWindow(enabled) {
 function initializeVaultSettings() {
   const idleSelect = byId('idleTimeoutSelect');
   if (idleSelect) idleSelect.value = String(VAULT_IDLE_TIMEOUT);
+  syncCustomSelect('idleTimeoutSelect');
   const secureBox = byId('secureWindowCheckbox');
   let secureEnabled = false;
   try { secureEnabled = localStorage.getItem('.txt_secure_window') === '1'; } catch (e) {}
@@ -1571,19 +1651,8 @@ byId('generatorBackBtn').addEventListener('click', closeGeneratorTab);
 byId('genGenerateBtn').addEventListener('click', generateSidebarPassword);
 byId('genCopyPasswordBtn').addEventListener('click', () => copyText(sidebarGeneratedPassword));
 byId('genAddPasswordBtn').addEventListener('click', addSidebarPasswordToForm);
-byId('sidebarPasswordReference').addEventListener('input', event => { byId('genPasswordReference').value = event.target.value; invalidateSidebarGeneratedPassword(); });
-byId('sidebarPasswordStrength').addEventListener('change', event => { byId('genPasswordStrength').value = event.target.value; invalidateSidebarGeneratedPassword(); });
-byId('genPasswordReference').addEventListener('input', event => { byId('sidebarPasswordReference').value = event.target.value; invalidateSidebarGeneratedPassword(); });
-byId('genPasswordStrength').addEventListener('change', event => { byId('sidebarPasswordStrength').value = event.target.value; invalidateSidebarGeneratedPassword(); });
-document.querySelectorAll('.see-more-btn').forEach(button => {
-  button.addEventListener('click', () => {
-    const target = byId(button.dataset.expandTarget);
-    if (!target) return;
-    const expanded = target.classList.toggle('hidden') === false;
-    button.textContent = expanded ? 'see less' : '…see more';
-    button.setAttribute('aria-expanded', String(expanded));
-  });
-});
+byId('genPasswordReference').addEventListener('input', () => { invalidateSidebarGeneratedPassword(); });
+byId('genPasswordStrength').addEventListener('change', () => { invalidateSidebarGeneratedPassword(); });
 document.querySelectorAll('[data-close]').forEach(button => {
   button.addEventListener('click', () => closeFeatureModal(button.dataset.close));
 });
@@ -1619,11 +1688,13 @@ bindAuthShowButton('confirmNewMasterShowBtn', 'confirmNewMasterPassword');
 
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape') {
+    if (document.querySelector('[data-custom-select].open')) { closeCustomSelects(); return; }
     closeSidebar();
     ['exportModal', 'importModal', 'securityModal', 'reuseModal', 'fingerprintModal'].forEach(closeFeatureModal);
     if (!byId('generatorTab').classList.contains('hidden')) closeGeneratorTab();
   }
 });
 
+initCustomSelects();
 updateSecurityButtons();
 initializeVaultSettings();

@@ -171,19 +171,35 @@ class MainActivity : Activity() {
             ): Boolean {
                 importCallback?.onReceiveValue(null)
                 importCallback = filePathCallback
+                // Prefer the document picker over ALL folders/providers.
+                // The WebView's default intent (ACTION_GET_CONTENT with
+                // the <input accept> MIME filter applied) hides/greys
+                // files in some folders on some phones (Samsung My
+                // Files, Downloads subfolders, Drive, chat-app document
+                // folders), because those providers report unusual MIME
+                // types for .txt/.csv files. Browsing */* and validating
+                // the content in the web UI fixes that; if no document
+                // picker exists we fall back to the WebView default.
                 try {
                     startActivityForResult(
-                        fileChooserParams.createIntent(),
+                        buildImportIntent(),
                         REQUEST_IMPORT_FILE,
                     )
                 } catch (e: Exception) {
-                    importCallback?.onReceiveValue(null)
-                    importCallback = null
-                    Toast.makeText(
-                        this@MainActivity,
-                        "File picker unavailable",
-                        Toast.LENGTH_SHORT,
-                    ).show()
+                    try {
+                        startActivityForResult(
+                            fileChooserParams.createIntent(),
+                            REQUEST_IMPORT_FILE,
+                        )
+                    } catch (fallbackError: Exception) {
+                        importCallback?.onReceiveValue(null)
+                        importCallback = null
+                        Toast.makeText(
+                            this@MainActivity,
+                            "File picker unavailable",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
                 }
                 return true
             }
@@ -465,6 +481,14 @@ class MainActivity : Activity() {
     }
 
     // ------------------------------------------------------------------ import
+
+    private fun buildImportIntent(): Intent =
+        Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            putExtra(Intent.EXTRA_TITLE, "Choose export file")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
 
     private fun handleImportResult(resultCode: Int, data: Intent?) {
         val callback = importCallback
