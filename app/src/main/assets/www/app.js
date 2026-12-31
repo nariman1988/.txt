@@ -673,6 +673,8 @@ function lockVault() {
   if (typeof resetDeleteConfirmation === 'function') resetDeleteConfirmation();
   detailEntryId = null;
   byId('entryDetailTab').classList.add('hidden');
+  byId('generatorTab').classList.add('hidden');
+  byId('reuseModal').classList.add('hidden');
   byId('vaultMain').classList.remove('hidden');
   byId('detailContent').innerHTML = '';
   if (!vaultUnlocked) {
@@ -898,6 +900,49 @@ function entryFieldsHtml(entry, includeCopy = false, reorder = false) {
     </span>`).join('');
 }
 
+function passwordUsageMap() {
+  const map = {};
+  entries.forEach(entry => {
+    entryAccounts(entry).forEach((account, accountIndex) => {
+      if (!account.password) return;
+      (map[account.password] = map[account.password] || []).push({
+        entryId: entry.id,
+        site: entry.site || 'Untitled',
+        accountIndex,
+        label: account.label || ''
+      });
+    });
+  });
+  return map;
+}
+
+function accountUsageName(usage) {
+  if (usage.label) return usage.label;
+  return usage.accountIndex === 0 ? 'Main account' : `Account ${usage.accountIndex + 1}`;
+}
+
+function showPasswordReuse(password) {
+  const usages = passwordUsageMap()[password] || [];
+  const description = byId('reuseDescription');
+  if (description) {
+    description.textContent = usages.length > 1
+      ? 'This password is used for these accounts — tap one to open it:'
+      : 'This password is not reused anywhere else.';
+  }
+  byId('reuseList').innerHTML = usages.length > 1
+    ? usages.map(usage => `
+        <button type="button" class="reuse-item" onclick="closeReuseModal();openEntryDetails('${escapeJs(usage.entryId)}')">
+          <span class="reuse-item-site">${escapeHtml(usage.site)}</span>
+          <span class="reuse-item-account">${escapeHtml(accountUsageName(usage))}</span>
+        </button>`).join('')
+    : '<p class="reuse-empty">No other accounts use this password.</p>';
+  byId('reuseModal').classList.remove('hidden');
+}
+
+function closeReuseModal() {
+  byId('reuseModal').classList.add('hidden');
+}
+
 function getVisibleEntries() {
   const query = byId('searchInput').value.trim().toLowerCase();
   return entries.filter(entry => {
@@ -935,16 +980,13 @@ function render() {
     return;
   }
 
-  const passwordUseCounts = {};
-  entries.forEach(entry => entryAccounts(entry).forEach(account => {
-    if (account.password) passwordUseCounts[account.password] = (passwordUseCounts[account.password] || 0) + 1;
-  }));
+  const passwordUseMap = passwordUsageMap();
 
   list.innerHTML = filtered.map((entry, index) => {
     const accounts = entryAccounts(entry);
     const primaryAccount = accounts[0] || { label: entry.accountLabel || '', password: entry.password || '' };
     const passwordStrength = strength(primaryAccount.password);
-    const isReusedPassword = !!primaryAccount.password && passwordUseCounts[primaryAccount.password] > 1;
+    const isReusedPassword = !!primaryAccount.password && (passwordUseMap[primaryAccount.password] || []).length > 1;
     const isVisible = visiblePasswords.has(entry.id);
     const displayPassword = isVisible ? primaryAccount.password : '•'.repeat(Math.min(primaryAccount.password.length, 14));
     const initial = (entry.site || '?').trim().charAt(0).toUpperCase();
@@ -1010,7 +1052,7 @@ function render() {
 
       <div class="card-foot">
         <div class="card-meta">
-          <span><span class="strength-dot" style="background:${passwordStrength.color}"></span>${passwordStrength.label} password</span>${isReusedPassword ? '<span class="reuse-warning">Reused password</span>' : ''}
+          <span><span class="strength-dot" style="background:${passwordStrength.color}"></span>${passwordStrength.label} password</span>${isReusedPassword ? `<button type="button" class="reuse-warning reuse-btn" data-reuse-password="${escapeHtml(primaryAccount.password)}" onclick="event.stopPropagation();showPasswordReuse(this.dataset.reusePassword)" title="Show accounts using this password">Reused password</button>` : ''}
           <span>•</span>
           <span>Updated ${date}</span>
         </div>
@@ -1051,10 +1093,12 @@ function renderEntryDetails() {
   }
   const accounts = entryAccounts(entry);
   const initial = (entry.site || '?').trim().charAt(0).toUpperCase();
+  const reuseMap = passwordUsageMap();
   const passwordPanelsHtml = accounts.map((account, accountIndex) => {
     const accountVisible = accountIndex === 0 ? visiblePasswords.has(entry.id) : visiblePasswords.has(`${entry.id}#${accountIndex}`);
     const accountDisplay = accountVisible ? account.password : '•'.repeat(Math.min(account.password.length, 14));
     const accountStrength = strength(account.password);
+    const accountReused = !!account.password && (reuseMap[account.password] || []).length > 1;
     const accountFieldsHtml = accountIndex === 0 ? '' : (account.fields || []).map((field, fieldIndex) => `<span class="detail-row" data-label-row data-entry-id="${escapeJs(entry.id)}" data-account-index="${accountIndex}" data-field-index="${fieldIndex}" title="Hold to rearrange label"><span class="detail-label">${escapeHtml(field.label)}</span><span class="detail-value">${escapeHtml(field.value)}</span><button class="copy-btn" type="button" onclick="event.stopPropagation();copyText('${escapeJs(field.value)}')" title="Copy">${icon('copy')} Copy</button><span class="detail-reorder"><span class="detail-drag-hint" aria-hidden="true" title="Hold to rearrange">↕</span><button class="detail-move" type="button" onclick="event.stopPropagation();moveAccountField('${escapeJs(entry.id)}', ${accountIndex}, ${fieldIndex}, -1)" title="Move label up" aria-label="Move ${escapeHtml(field.label)} up">↑</button><button class="detail-move" type="button" onclick="event.stopPropagation();moveAccountField('${escapeJs(entry.id)}', ${accountIndex}, ${fieldIndex}, 1)" title="Move label down" aria-label="Move ${escapeHtml(field.label)} down">↓</button></span></span>`).join('');
     const heading = accountIndex === 0
       ? (account.label ? `<span class="detail-name-hl">${escapeHtml(account.label)}</span> password` : 'Password')
@@ -1062,7 +1106,7 @@ function renderEntryDetails() {
     const toggle = accountIndex === 0
       ? `togglePw('${escapeJs(entry.id)}')`
       : `toggleAccountPw('${escapeJs(entry.id)}', ${accountIndex})`;
-    return `<section class="detail-panel detail-password-panel"><h3>${heading} <span class="strength-dot" style="background:${accountStrength.color}"></span> ${accountStrength.label}</h3>${accountFieldsHtml}${accountIndex === 0 ? '' : '<div class="ps-label">Password</div>'}<div class="ps-value-row"><span class="ps-value">${escapeHtml(accountDisplay)}</span></div><div class="ps-actions"><button class="ps-btn eye" type="button" onclick="${toggle}">${accountVisible ? icon('eyeOff') + ' Hide' : icon('eye') + ' Show'}</button><button class="ps-btn copy" type="button" onclick="copyText('${escapeJs(account.password)}')">${icon('copy')} Copy</button></div></section>`;
+    return `<section class="detail-panel detail-password-panel"><h3>${heading} <span class="strength-dot" style="background:${accountStrength.color}"></span> ${accountStrength.label}</h3>${accountFieldsHtml}${accountIndex === 0 ? '' : '<div class="ps-label">Password</div>'}<div class="ps-value-row"><span class="ps-value">${escapeHtml(accountDisplay)}</span></div>${accountReused ? `<button type="button" class="reuse-warning reuse-btn reuse-under-password" data-reuse-password="${escapeHtml(account.password)}" onclick="showPasswordReuse(this.dataset.reusePassword)" title="Show accounts using this password">Reused password</button>` : ''}<div class="ps-actions"><button class="ps-btn eye" type="button" onclick="${toggle}">${accountVisible ? icon('eyeOff') + ' Hide' : icon('eye') + ' Show'}</button><button class="ps-btn copy" type="button" onclick="copyText('${escapeJs(account.password)}')">${icon('copy')} Copy</button></div></section>`;
   }).join('');
   const date = new Date(entry.updated).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
   byId('detailTitle').textContent = entry.site;
@@ -1089,6 +1133,14 @@ function handleAndroidBack() {
   }
   if (!byId('modalOverlay').classList.contains('hidden')) {
     closeModal();
+    return true;
+  }
+  if (!byId('reuseModal').classList.contains('hidden')) {
+    closeReuseModal();
+    return true;
+  }
+  if (!byId('generatorTab').classList.contains('hidden') && typeof closeGeneratorTab === 'function') {
+    closeGeneratorTab();
     return true;
   }
   if (typeof closeSidebar === 'function' && !byId('sidebar').classList.contains('hidden')) {
@@ -2341,10 +2393,23 @@ byId('deleteConfirmBtn').addEventListener('click', confirmDeleteEntry);
 byId('deleteModal').addEventListener('click', event => {
   if (event.target.id === 'deleteModal') closeDeleteConfirmation();
 });
+byId('reuseCloseBtn').addEventListener('click', closeReuseModal);
+byId('reuseDoneBtn').addEventListener('click', closeReuseModal);
+byId('reuseModal').addEventListener('click', event => {
+  if (event.target.id === 'reuseModal') closeReuseModal();
+});
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape') {
     if (!byId('deleteModal').classList.contains('hidden')) {
       closeDeleteConfirmation();
+      return;
+    }
+    if (!byId('reuseModal').classList.contains('hidden')) {
+      closeReuseModal();
+      return;
+    }
+    if (!byId('generatorTab').classList.contains('hidden') && typeof closeGeneratorTab === 'function') {
+      closeGeneratorTab();
       return;
     }
     if (detailEntryId) closeEntryDetails();

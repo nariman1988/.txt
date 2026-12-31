@@ -260,7 +260,7 @@ class MainActivity : Activity() {
         pendingSaveContent = content ?: ""
         val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
-            type = "text/plain"
+            type = if (pendingSaveName?.endsWith(".csv") == true) "text/csv" else "text/plain"
             putExtra(Intent.EXTRA_TITLE, pendingSaveName)
         }
         try {
@@ -296,7 +296,7 @@ class MainActivity : Activity() {
     private fun safeFileName(name: String?): String {
         var result = name?.replace(Regex("[^A-Za-z0-9._-]"), "_") ?: "txt-passwords.txt"
         if (result.isEmpty()) result = "txt-passwords.txt"
-        if (!result.lowercase(Locale.US).endsWith(".txt")) result += ".txt"
+        if (!result.lowercase(Locale.US).let { it.endsWith(".txt") || it.endsWith(".csv") || it.endsWith(".json") }) result += ".txt"
         return result
     }
 

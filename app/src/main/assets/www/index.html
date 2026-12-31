@@ -21,7 +21,7 @@
 <title>.txt</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=44">
+<link rel="stylesheet" href="styles.css?v=45">
 </head>
 <body>
 
@@ -114,6 +114,42 @@
       <button class="btn ghost" id="detailEditBtn" type="button">Edit</button>
     </div>
     <div id="detailContent" class="detail-content"></div>
+  </section>
+
+  <section id="generatorTab" class="main generator-tab hidden" aria-labelledby="generatorTitle">
+    <div class="detail-tab-head">
+      <button class="back-btn" id="generatorBackBtn" type="button">&larr; Back</button>
+      <div class="detail-tab-title"><span>Password generator</span><h1 id="generatorTitle">Generate password</h1></div>
+    </div>
+    <div class="detail-panel generator-card">
+      <label class="field-label" for="genPasswordReference">Password reference (optional)</label>
+      <input id="genPasswordReference" class="input big-input" type="text" placeholder="e.g. gmail, github…" autocomplete="off">
+      <p class="generator-explain">Optional. If you add one, it becomes the main layout of the password (only a few letters are swapped for numbers/signs) and fills Website / App when you tap Add password. Leave it empty for a fully random password.</p>
+      <label class="field-label" for="genPasswordStrength">Strength preset</label>
+      <select id="genPasswordStrength" class="input styled-select">
+        <option value="weak">Weak</option>
+        <option value="fair">Fair</option>
+        <option value="good" selected>Good</option>
+        <option value="strong">Strong</option>
+      </select>
+      <div class="generator-preset-notes">
+        <span><strong>Weak</strong> 8 characters</span>
+        <span><strong>Fair</strong> 10 · capital + digits</span>
+        <span><strong>Good</strong> 12 · capitals + digits + symbol</span>
+        <span><strong>Strong</strong> 16 · capitals + more digits &amp; symbols</span>
+      </div>
+      <button class="btn primary large generator-generate-btn" id="genGenerateBtn" type="button">Generate password</button>
+      <p class="auth-error hidden" id="genGeneratorError" role="alert"></p>
+      <div id="genGeneratedPasswordWrap" class="hidden" aria-live="polite">
+        <label class="field-label" for="genGeneratedPassword">Generated password</label>
+        <div class="gen-output-row">
+          <input id="genGeneratedPassword" class="input sidebar-generated-password" type="text" readonly aria-label="Generated password">
+          <button class="btn ghost" id="genCopyPasswordBtn" type="button">Copy</button>
+        </div>
+        <button class="btn primary generator-add-btn" id="genAddPasswordBtn" type="button">Add password</button>
+        <p class="generator-explain">Add password opens the new-password form with this password already filled in (and your reference as Website / App, if you gave one).</p>
+      </div>
+    </div>
   </section>
 
   <!-- ADD / EDIT MODAL -->
@@ -217,6 +253,21 @@
   </div>
 
   <!-- SIDEBAR -->
+  <div id="reuseModal" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="reuseTitle">
+    <div class="modal small-modal">
+      <div class="modal-head">
+        <div><h2 id="reuseTitle">Reused password</h2><p id="reuseDescription">This password is used for these accounts:</p></div>
+        <button class="close-btn" id="reuseCloseBtn" type="button" aria-label="Close"><svg class="icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </div>
+      <div class="modal-single">
+        <div id="reuseList" class="reuse-list"></div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn ghost" id="reuseDoneBtn" type="button">Done</button>
+      </div>
+    </div>
+  </div>
+
   <div id="sidebarOverlay" class="sidebar-overlay hidden"></div>
   <aside id="sidebar" class="sidebar hidden" aria-label="Vault sidebar">
     <div class="sidebar-head">
@@ -235,30 +286,22 @@
     <div class="sidebar-generator">
       <label class="field-label" for="sidebarPasswordReference">Password reference (optional)</label>
       <input id="sidebarPasswordReference" class="input" type="text" placeholder="e.g. gmail, github…" autocomplete="off">
+      <p class="sidebar-hint">Your word becomes the password's main layout — a few letters swap for numbers/signs. <button type="button" class="see-more-btn" data-expand-target="sidebarGeneratorHintFull" aria-expanded="false">…see more</button></p>
+      <p id="sidebarGeneratorHintFull" class="sidebar-hint-full hidden">Optional. If you add one, it becomes the main layout of the password (only a few letters are swapped for numbers/signs) and fills Website / App when you tap Add password. Leave it empty for a fully random password.</p>
       <label class="field-label" for="sidebarPasswordStrength">Strength preset</label>
-      <select id="sidebarPasswordStrength" class="input">
+      <select id="sidebarPasswordStrength" class="input styled-select">
         <option value="weak">Weak</option>
         <option value="fair">Fair</option>
         <option value="good" selected>Good</option>
         <option value="strong">Strong</option>
       </select>
-      <button class="sidebar-item sidebar-generate-btn" id="sidebarGeneratePasswordBtn" type="button">Generate password</button>
-      <p class="sidebar-generator-hint">Optional. If you add one, it becomes the main layout of the password (only a few letters are swapped for numbers/signs) and fills Website / App. Leave it empty for a fully random password.</p>
-      <p class="auth-error hidden" id="sidebarGeneratorError" role="alert"></p>
-      <div id="sidebarGeneratedPasswordWrap" class="hidden" aria-live="polite">
-        <label class="field-label" for="sidebarGeneratedPassword">Generated password</label>
-        <input id="sidebarGeneratedPassword" class="input sidebar-generated-password" type="text" readonly aria-label="Generated password">
-        <div class="sidebar-generator-actions">
-          <button class="btn ghost" id="sidebarCopyPasswordBtn" type="button">Copy</button>
-          <button class="btn primary" id="sidebarAddPasswordBtn" type="button">Add password</button>
-        </div>
-      </div>
+      <button class="sidebar-item sidebar-generate-btn" id="openGeneratorTabBtn" type="button">Open password generator</button>
     </div>
     <div class="sidebar-section-label">Security</div>
     <button class="sidebar-item" id="sidebarChangePasswordBtn" type="button">Change master password</button>
     <button class="sidebar-item" id="sidebarRemovePasswordBtn" type="button">Remove master password</button>
     <label class="field-label" for="idleTimeoutSelect">Auto-lock after</label>
-    <select id="idleTimeoutSelect" class="input sidebar-select">
+    <select id="idleTimeoutSelect" class="input sidebar-select styled-select">
       <option value="60000">1 minute</option>
       <option value="300000" selected>5 minutes</option>
       <option value="900000">15 minutes</option>
@@ -289,6 +332,7 @@
         <div class="choice-group">
           <label><input type="radio" name="exportType" value="encrypted" checked> Encrypted .txt — this app only</label>
           <label><input type="radio" name="exportType" value="decrypted"> Decrypted — readable text</label>
+          <label><input type="radio" name="exportType" value="csv"> CSV file — for other apps (unprotected)</label>
         </div>
         <div id="exportPasswordWrap" class="auth-input-wrap">
           <input id="exportPassword" class="input" type="password" placeholder="Export password" aria-label="Export password" autocomplete="new-password">
@@ -414,7 +458,7 @@
 </div>
 <div id="toast" class="toast hidden" role="status">Copied!</div>
 
-<script src="app.js?v=40"></script>
-<script src="features.js?v=18"></script>
+<script src="app.js?v=41"></script>
+<script src="features.js?v=19"></script>
 </body>
 </html>

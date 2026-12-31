@@ -38,14 +38,41 @@ function closeSidebar() {
   byId('menuBtn').setAttribute('aria-expanded', 'false');
 }
 
+let generatorReturnTo = 'main';
+
+function openGeneratorTab() {
+  if (!vaultUnlocked) return;
+  closeSidebar();
+  byId('genPasswordReference').value = byId('sidebarPasswordReference').value;
+  byId('genPasswordStrength').value = byId('sidebarPasswordStrength').value;
+  generatorReturnTo = detailEntryId ? 'details' : 'main';
+  byId('vaultMain').classList.add('hidden');
+  byId('entryDetailTab').classList.add('hidden');
+  byId('generatorTab').classList.remove('hidden');
+  window.scrollTo(0, 0);
+}
+
+function closeGeneratorTab() {
+  byId('generatorTab').classList.add('hidden');
+  if (generatorReturnTo === 'details' && detailEntryId) {
+    byId('entryDetailTab').classList.remove('hidden');
+    renderEntryDetails();
+  } else {
+    byId('vaultMain').classList.remove('hidden');
+  }
+  window.scrollTo(0, 0);
+}
+
 function resetSidebarGenerator() {
   sidebarGeneratedPassword = '';
   sidebarGeneratedReference = '';
   byId('sidebarPasswordReference').value = '';
   byId('sidebarPasswordStrength').value = 'good';
-  byId('sidebarGeneratedPassword').value = '';
-  byId('sidebarGeneratedPasswordWrap').classList.add('hidden');
-  clearFeatureError('sidebarGeneratorError');
+  byId('genPasswordReference').value = '';
+  byId('genPasswordStrength').value = 'good';
+  byId('genGeneratedPassword').value = '';
+  byId('genGeneratedPasswordWrap').classList.add('hidden');
+  clearFeatureError('genGeneratorError');
 }
 
 function cryptoRandomInt(max) {
@@ -181,39 +208,41 @@ function generateReferencePassword(reference, presetName = 'good') {
 }
 
 function generateSidebarPassword() {
-  clearFeatureError('sidebarGeneratorError');
+  clearFeatureError('genGeneratorError');
   try {
-    const reference = byId('sidebarPasswordReference').value.trim();
-    let password = generateReferencePassword(reference, byId('sidebarPasswordStrength').value);
+    const reference = byId('genPasswordReference').value.trim();
+    const preset = byId('genPasswordStrength').value;
+    let password = generateReferencePassword(reference, preset);
     // Every tap must yield a new password, never the same one twice in a row.
     let guard = 0;
     while (password === sidebarGeneratedPassword && guard++ < 5) {
-      password = generateReferencePassword(reference, byId('sidebarPasswordStrength').value);
+      password = generateReferencePassword(reference, preset);
     }
     sidebarGeneratedReference = reference;
     sidebarGeneratedPassword = password;
-    byId('sidebarGeneratedPassword').value = password;
-    byId('sidebarGeneratedPasswordWrap').classList.remove('hidden');
+    byId('genGeneratedPassword').value = password;
+    byId('genGeneratedPasswordWrap').classList.remove('hidden');
     showToast('Password generated');
   } catch (error) {
     sidebarGeneratedPassword = '';
     sidebarGeneratedReference = '';
-    byId('sidebarGeneratedPasswordWrap').classList.add('hidden');
-    showFeatureError('sidebarGeneratorError', error.message);
+    byId('genGeneratedPasswordWrap').classList.add('hidden');
+    showFeatureError('genGeneratorError', error.message);
   }
 }
 
 function invalidateSidebarGeneratedPassword() {
   sidebarGeneratedPassword = '';
   sidebarGeneratedReference = '';
-  byId('sidebarGeneratedPassword').value = '';
-  byId('sidebarGeneratedPasswordWrap').classList.add('hidden');
+  byId('genGeneratedPassword').value = '';
+  byId('genGeneratedPasswordWrap').classList.add('hidden');
 }
 
 function addSidebarPasswordToForm() {
   if (!vaultUnlocked || !sidebarGeneratedPassword) return;
   const reference = sidebarGeneratedReference;
   const password = sidebarGeneratedPassword;
+  if (!byId('generatorTab').classList.contains('hidden')) closeGeneratorTab();
   closeSidebar();
   openAddForm(false);
   byId('fSite').value = reference;
@@ -262,7 +291,9 @@ function resetVaultFeatures() {
   importFileLoad = null;
   closeSidebar();
   resetSidebarGenerator();
-  ['exportModal', 'importModal', 'securityModal'].forEach(closeFeatureModal);
+  ['exportModal', 'importModal', 'securityModal', 'reuseModal'].forEach(closeFeatureModal);
+  byId('generatorTab').classList.add('hidden');
+  generatorReturnTo = 'main';
   ['exportPassword', 'importPassword', 'currentMasterPassword', 'newMasterPassword', 'confirmNewMasterPassword'].forEach(id => {
     byId(id).value = '';
   });
@@ -315,7 +346,38 @@ function updateExportChoice() {
   byId('exportPasswordWrap').classList.toggle('hidden', !encrypted);
   byId('exportInfo').textContent = encrypted
     ? 'Encrypted .txt: protected with your export password and only for this app. The readable text inside uses Site -> password with indented details.'
-    : 'Decrypted .txt: Site -> password, with optional indented Account, Email, Username, and Notes lines. Create the export, then Copy text or Download file.';
+    : type === 'csv'
+      ? 'CSV file: one row per account with columns name,url,username,email,password,notes — for importing into other password apps (Chrome, Bitwarden, KeePass…). It is NOT protected: anyone with this file can read every password. Handle it carefully and delete it when done.'
+      : 'Decrypted .txt: Site -> password, with optional indented Account, Email, Username, and Notes lines. Create the export, then Copy text or Download file.';
+}
+
+function csvEscapeCell(value) {
+  const text = value === undefined || value === null ? '' : String(value);
+  return /[",\r\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
+}
+
+function buildCsvExport(items) {
+  const rows = [['name', 'url', 'username', 'email', 'password', 'notes']];
+  (items || []).forEach(entry => {
+    entryAccounts(entry).forEach(account => {
+      const fields = account.fields || [];
+      const fieldValue = label => {
+        const found = fields.find(field => String(field.label || '').trim().toLowerCase() === label);
+        return found ? found.value : '';
+      };
+      const username = fieldValue('username');
+      const email = fieldValue('email');
+      rows.push([
+        entry.site || '',
+        entry.url || '',
+        username || email,
+        email,
+        account.password || '',
+        entry.notes || ''
+      ]);
+    });
+  });
+  return rows.map(row => row.map(csvEscapeCell).join(',')).join('\r\n') + '\r\n';
 }
 
 function openImportModal() {
@@ -913,7 +975,10 @@ async function exportVault() {
     const text = buildTextExport(entries);
     let content = text;
     let filename = 'txt-passwords.txt';
-    if (encrypted) {
+    if (type === 'csv') {
+      content = buildCsvExport(entries);
+      filename = 'txt-passwords.csv';
+    } else if (encrypted) {
       if (!cryptoAvailable()) throw new Error('Encryption unavailable');
       const salt = window.crypto.getRandomValues(new Uint8Array(16));
       const key = await deriveVaultKey(password, salt, PBKDF2_ITERATIONS);
@@ -1390,11 +1455,24 @@ byId('secureWindowCheckbox').addEventListener('change', event => {
   applySecureWindow(enabled);
   showToast(enabled ? 'Screenshot blocking on' : 'Screenshot blocking off');
 });
-byId('sidebarGeneratePasswordBtn').addEventListener('click', generateSidebarPassword);
-byId('sidebarCopyPasswordBtn').addEventListener('click', () => copyText(sidebarGeneratedPassword));
-byId('sidebarAddPasswordBtn').addEventListener('click', addSidebarPasswordToForm);
-byId('sidebarPasswordReference').addEventListener('input', invalidateSidebarGeneratedPassword);
-byId('sidebarPasswordStrength').addEventListener('change', invalidateSidebarGeneratedPassword);
+byId('openGeneratorTabBtn').addEventListener('click', openGeneratorTab);
+byId('generatorBackBtn').addEventListener('click', closeGeneratorTab);
+byId('genGenerateBtn').addEventListener('click', generateSidebarPassword);
+byId('genCopyPasswordBtn').addEventListener('click', () => copyText(sidebarGeneratedPassword));
+byId('genAddPasswordBtn').addEventListener('click', addSidebarPasswordToForm);
+byId('sidebarPasswordReference').addEventListener('input', event => { byId('genPasswordReference').value = event.target.value; invalidateSidebarGeneratedPassword(); });
+byId('sidebarPasswordStrength').addEventListener('change', event => { byId('genPasswordStrength').value = event.target.value; invalidateSidebarGeneratedPassword(); });
+byId('genPasswordReference').addEventListener('input', event => { byId('sidebarPasswordReference').value = event.target.value; invalidateSidebarGeneratedPassword(); });
+byId('genPasswordStrength').addEventListener('change', event => { byId('sidebarPasswordStrength').value = event.target.value; invalidateSidebarGeneratedPassword(); });
+document.querySelectorAll('.see-more-btn').forEach(button => {
+  button.addEventListener('click', () => {
+    const target = byId(button.dataset.expandTarget);
+    if (!target) return;
+    const expanded = target.classList.toggle('hidden') === false;
+    button.textContent = expanded ? 'see less' : '…see more';
+    button.setAttribute('aria-expanded', String(expanded));
+  });
+});
 document.querySelectorAll('[data-close]').forEach(button => {
   button.addEventListener('click', () => closeFeatureModal(button.dataset.close));
 });
@@ -1430,7 +1508,8 @@ bindAuthShowButton('confirmNewMasterShowBtn', 'confirmNewMasterPassword');
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape') {
     closeSidebar();
-    ['exportModal', 'importModal', 'securityModal'].forEach(closeFeatureModal);
+    ['exportModal', 'importModal', 'securityModal', 'reuseModal'].forEach(closeFeatureModal);
+    if (!byId('generatorTab').classList.contains('hidden')) closeGeneratorTab();
   }
 });
 
