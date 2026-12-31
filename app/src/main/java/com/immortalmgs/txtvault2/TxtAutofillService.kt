@@ -10,6 +10,7 @@ import android.service.autofill.FillRequest
 import android.service.autofill.FillResponse
 import android.service.autofill.SaveCallback
 import android.service.autofill.SaveRequest
+import android.view.View
 import android.view.autofill.AutofillId
 import android.view.autofill.AutofillValue
 import android.widget.RemoteViews
@@ -131,7 +132,7 @@ class TxtAutofillService : AutofillService() {
             domains.add(webDomain)
         }
         val autofillId = node.autofillId
-        if (autofillId != null && node.autofillType == AssistStructure.ViewNode.AUTOFILL_TYPE_TEXT) {
+        if (autofillId != null && node.autofillType == View.AUTOFILL_TYPE_TEXT) {
             classify(node)?.let { fields.add(FoundField(autofillId, it)) }
         }
         for (i in 0 until node.childCount) {
