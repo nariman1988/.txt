@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -55,6 +56,22 @@ class MainActivity : Activity() {
         @android.webkit.JavascriptInterface
         fun saveTextFile(filename: String?, content: String?) {
             runOnUiThread { launchSaveFile(filename, content) }
+        }
+
+        /** Optional vault setting: block screenshots/screen recording and
+         *  blank the Recents thumbnail while enabled. */
+        @android.webkit.JavascriptInterface
+        fun setSecureWindow(enabled: Boolean) {
+            runOnUiThread {
+                if (enabled) {
+                    this@MainActivity.window.setFlags(
+                        WindowManager.LayoutParams.FLAG_SECURE,
+                        WindowManager.LayoutParams.FLAG_SECURE,
+                    )
+                } else {
+                    this@MainActivity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                }
+            }
         }
     }
 

@@ -38,7 +38,7 @@ An earlier Jetpack Compose experiment ("BlueVault") is preserved, unbuilt, in
                                      │
 ┌──────────────────────────── Web vault (assets/www) ────────────────────────────┐
 │  index.html · app.js · features.js · styles.css                                │
-│   • PBKDF2-SHA256 (250k iterations) -> AES-256-GCM (WebCrypto)                 │
+│   • PBKDF2-SHA256 (600k iterations for new vaults) -> AES-256-GCM (WebCrypto)                 │
 │   • Encrypted vault in localStorage; session key in IndexedDB                  │
 │   • Idle auto-lock (5 min), sidebar, generator presets, import/export          │
 └────────────────────────────────────────────────────────────────────────────────┘
@@ -54,7 +54,7 @@ An earlier Jetpack Compose experiment ("BlueVault") is preserved, unbuilt, in
 
 ## Features
 
-- Encrypted vault with master password (PBKDF2-HMAC-SHA256, 250,000 iterations, AES-256-GCM)
+- Encrypted vault with master password (PBKDF2-HMAC-SHA256, 600,000 iterations for new vaults, AES-256-GCM)
 - Add/edit/delete/reorder password entries, visibility toggles, detail view
 - Password generator with strength presets (weak → strong) in the sidebar
 - Portable **export/import** of the (encrypted) vault

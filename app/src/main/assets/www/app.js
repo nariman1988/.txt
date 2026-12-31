@@ -2,8 +2,21 @@
 var LEGACY_STORAGE_KEY = '.txt_vault_v1';
 var VAULT_STORAGE_KEY = '.txt_vault_v2';
 var VAULT_VERSION = 2;
-var PBKDF2_ITERATIONS = 250000;
-var VAULT_IDLE_TIMEOUT = 5 * 60 * 1000;
+// 600k PBKDF2-HMAC-SHA256 iterations (OWASP-recommended level) for every
+// NEW encryption: vault setup, master-password changes and encrypted
+// exports. Existing vaults store their own iteration count and keep
+// using it to unlock, so this upgrades security with no migration;
+// a vault moves to 600k when its master password is next changed.
+var PBKDF2_ITERATIONS = 600000;
+var IDLE_TIMEOUT_STORAGE_KEY = '.txt_idle_timeout';
+var IDLE_TIMEOUT_OPTIONS = [60 * 1000, 5 * 60 * 1000, 15 * 60 * 1000, 30 * 60 * 1000];
+var VAULT_IDLE_TIMEOUT = (function () {
+  try {
+    var saved = parseInt(localStorage.getItem(IDLE_TIMEOUT_STORAGE_KEY), 10);
+    if (IDLE_TIMEOUT_OPTIONS.indexOf(saved) >= 0) return saved;
+  } catch (e) {}
+  return 5 * 60 * 1000;
+})();
 var SESSION_DB_NAME = 'txt-vault-session';
 var SESSION_STORE = 'sessions';
 var SESSION_ID = 'current';
@@ -890,6 +903,8 @@ function getVisibleEntries() {
   return entries.filter(entry => {
     if (!query) return true;
     if (entry.site.toLowerCase().includes(query)) return true;
+    if ((entry.url || '').toLowerCase().includes(query)) return true;
+    if ((entry.notes || '').toLowerCase().includes(query)) return true;
     return entryAccounts(entry).some(account =>
       (account.label || '').toLowerCase().includes(query) ||
       (account.fields || []).some(field => `${field.label || ''} ${field.value || ''}`.toLowerCase().includes(query)));
@@ -920,10 +935,16 @@ function render() {
     return;
   }
 
+  const passwordUseCounts = {};
+  entries.forEach(entry => entryAccounts(entry).forEach(account => {
+    if (account.password) passwordUseCounts[account.password] = (passwordUseCounts[account.password] || 0) + 1;
+  }));
+
   list.innerHTML = filtered.map((entry, index) => {
     const accounts = entryAccounts(entry);
     const primaryAccount = accounts[0] || { label: entry.accountLabel || '', password: entry.password || '' };
     const passwordStrength = strength(primaryAccount.password);
+    const isReusedPassword = !!primaryAccount.password && passwordUseCounts[primaryAccount.password] > 1;
     const isVisible = visiblePasswords.has(entry.id);
     const displayPassword = isVisible ? primaryAccount.password : '•'.repeat(Math.min(primaryAccount.password.length, 14));
     const initial = (entry.site || '?').trim().charAt(0).toUpperCase();
@@ -989,7 +1010,7 @@ function render() {
 
       <div class="card-foot">
         <div class="card-meta">
-          <span><span class="strength-dot" style="background:${passwordStrength.color}"></span>${passwordStrength.label} password</span>
+          <span><span class="strength-dot" style="background:${passwordStrength.color}"></span>${passwordStrength.label} password</span>${isReusedPassword ? '<span class="reuse-warning">Reused password</span>' : ''}
           <span>•</span>
           <span>Updated ${date}</span>
         </div>
@@ -1201,6 +1222,27 @@ function showToast(message) {
   toast.classList.remove('hidden');
   clearTimeout(toast._hideTimer);
   toast._hideTimer = setTimeout(() => toast.classList.add('hidden'), 1800);
+}
+
+function showUndoToast(message, onUndo) {
+  const toast = byId('toast');
+  toast.textContent = '';
+  const label = document.createElement('span');
+  label.textContent = message;
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'toast-undo-btn';
+  button.textContent = 'Undo';
+  button.addEventListener('click', () => {
+    toast.classList.add('hidden');
+    clearTimeout(toast._hideTimer);
+    onUndo();
+  });
+  toast.appendChild(label);
+  toast.appendChild(button);
+  toast.classList.remove('hidden');
+  clearTimeout(toast._hideTimer);
+  toast._hideTimer = setTimeout(() => toast.classList.add('hidden'), 6000);
 }
 
 async function reorderEntries(sourceId, targetId, after) {
@@ -1570,6 +1612,9 @@ async function confirmDeleteEntry() {
     return;
   }
 
+  const deletedItems = entries
+    .map((entry, index) => ({ entry, index }))
+    .filter(({ entry }) => bulkIds ? bulkIds.includes(entry.id) : entry.id === id);
   const previousEntries = entries;
   const previousVisiblePasswords = new Set(visiblePasswords);
   const confirmButton = byId('deleteConfirmBtn');
@@ -1593,7 +1638,25 @@ async function confirmDeleteEntry() {
     }
     deleteBusy = false;
     closeDeleteConfirmation();
-    showToast(bulkIds ? `Deleted ${bulkIds.length} cards` : 'Deleted');
+    showUndoToast(bulkIds ? `Deleted ${bulkIds.length} cards` : 'Deleted', async () => {
+      const entriesBeforeRestore = [...entries];
+      deletedItems.forEach(({ entry, index }) => {
+        if (!entries.some(item => item.id === entry.id)) {
+          entries.splice(Math.min(index, entries.length), 0, entry);
+        }
+      });
+      try {
+        await save();
+        render();
+        if (detailEntryId) renderEntryDetails();
+        showToast('Restored');
+      } catch (error) {
+        entries = entriesBeforeRestore;
+        render();
+        if (detailEntryId) renderEntryDetails();
+        showToast('Could not restore. Please try again.');
+      }
+    });
   } catch (error) {
     entries = previousEntries;
     visiblePasswords = previousVisiblePasswords;

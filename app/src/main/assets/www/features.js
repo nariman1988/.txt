@@ -302,8 +302,8 @@ function openExportModal() {
   clearFeatureError('exportError');
   byId('exportPassword').value = '';
   resetFeaturePassword('exportPassword', 'exportShowBtn');
-  const decrypted = document.querySelector('input[name="exportType"][value="decrypted"]');
-  decrypted.checked = true;
+  const encrypted = document.querySelector('input[name="exportType"][value="encrypted"]');
+  encrypted.checked = true;
   updateExportChoice();
   byId('exportModal').classList.remove('hidden');
 }
@@ -1175,6 +1175,29 @@ async function confirmSecurityChange() {
   }
 }
 
+const IDLE_TIMEOUT_MINUTE_LABELS = {
+  '60000': '1 minute',
+  '300000': '5 minutes',
+  '900000': '15 minutes',
+  '1800000': '30 minutes'
+};
+
+function applySecureWindow(enabled) {
+  if (window.AndroidVault && typeof window.AndroidVault.setSecureWindow === 'function') {
+    try { window.AndroidVault.setSecureWindow(enabled); } catch (e) {}
+  }
+}
+
+function initializeVaultSettings() {
+  const idleSelect = byId('idleTimeoutSelect');
+  if (idleSelect) idleSelect.value = String(VAULT_IDLE_TIMEOUT);
+  const secureBox = byId('secureWindowCheckbox');
+  let secureEnabled = false;
+  try { secureEnabled = localStorage.getItem('.txt_secure_window') === '1'; } catch (e) {}
+  if (secureBox) secureBox.checked = secureEnabled;
+  if (secureEnabled) applySecureWindow(true);
+}
+
 // SIDEBAR AND DIALOG EVENTS
 byId('menuBtn').addEventListener('click', openSidebar);
 byId('closeSidebarBtn').addEventListener('click', closeSidebar);
@@ -1183,6 +1206,23 @@ byId('sidebarImportBtn').addEventListener('click', openImportModal);
 byId('sidebarExportBtn').addEventListener('click', openExportModal);
 byId('sidebarChangePasswordBtn').addEventListener('click', () => openSecurityModal('change'));
 byId('sidebarRemovePasswordBtn').addEventListener('click', () => openSecurityModal('remove'));
+byId('idleTimeoutSelect').addEventListener('change', event => {
+  const value = parseInt(event.target.value, 10);
+  if (IDLE_TIMEOUT_OPTIONS.indexOf(value) < 0) {
+    event.target.value = String(VAULT_IDLE_TIMEOUT);
+    return;
+  }
+  VAULT_IDLE_TIMEOUT = value;
+  try { localStorage.setItem(IDLE_TIMEOUT_STORAGE_KEY, String(value)); } catch (e) {}
+  scheduleIdleLock();
+  showToast(`Auto-lock set to ${IDLE_TIMEOUT_MINUTE_LABELS[String(value)]}`);
+});
+byId('secureWindowCheckbox').addEventListener('change', event => {
+  const enabled = event.target.checked;
+  try { localStorage.setItem('.txt_secure_window', enabled ? '1' : '0'); } catch (e) {}
+  applySecureWindow(enabled);
+  showToast(enabled ? 'Screenshot blocking on' : 'Screenshot blocking off');
+});
 byId('sidebarGeneratePasswordBtn').addEventListener('click', generateSidebarPassword);
 byId('sidebarCopyPasswordBtn').addEventListener('click', () => copyText(sidebarGeneratedPassword));
 byId('sidebarAddPasswordBtn').addEventListener('click', addSidebarPasswordToForm);
@@ -1228,3 +1268,4 @@ document.addEventListener('keydown', event => {
 });
 
 updateSecurityButtons();
+initializeVaultSettings();
