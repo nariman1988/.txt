@@ -680,7 +680,7 @@ class MainActivity : Activity() {
         // Chrome's preference activity, scoped to the browser package,
         // lands on Chrome Settings where "Autofill services" lives.
         for (chromePackage in chromePackages) {
-            val intent = Intent(Settings.ACTION_APPLICATION_PREFERENCES).apply {
+            val intent = Intent(Intent.ACTION_APPLICATION_PREFERENCES).apply {
                 addCategory(Intent.CATEGORY_DEFAULT)
                 addCategory(Intent.CATEGORY_APP_BROWSER)
                 addCategory(Intent.CATEGORY_PREFERENCE)
