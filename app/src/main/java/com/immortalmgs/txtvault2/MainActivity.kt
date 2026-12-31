@@ -136,6 +136,15 @@ class MainActivity : Activity() {
             runOnUiThread { this@MainActivity.openAutofillSettingsNative() }
         }
 
+        /** Opens Chrome's own settings page, where the user flips
+         *  "Autofill using another service" (required before recent
+         *  Chrome versions will delegate web-form autofill to any
+         *  third-party service at all). */
+        @android.webkit.JavascriptInterface
+        fun openChromeAutofillSettings() {
+            runOnUiThread { this@MainActivity.openChromeSettingsNative() }
+        }
+
         /** Optional vault setting: block screenshots/screen recording and
          *  blank the Recents thumbnail while enabled. */
         @android.webkit.JavascriptInterface
@@ -657,6 +666,47 @@ class MainActivity : Activity() {
         Toast.makeText(
             this,
             "Open Android Settings to choose an autofill service",
+            Toast.LENGTH_SHORT,
+        ).show()
+    }
+
+    private fun openChromeSettingsNative() {
+        val chromePackages = listOf(
+            "com.android.chrome",
+            "com.chrome.beta",
+            "com.chrome.dev",
+            "com.chrome.canary",
+        )
+        // Chrome's preference activity, scoped to the browser package,
+        // lands on Chrome Settings where "Autofill services" lives.
+        for (chromePackage in chromePackages) {
+            val intent = Intent(Settings.ACTION_APPLICATION_PREFERENCES).apply {
+                addCategory(Intent.CATEGORY_DEFAULT)
+                addCategory(Intent.CATEGORY_APP_BROWSER)
+                addCategory(Intent.CATEGORY_PREFERENCE)
+                setPackage(chromePackage)
+            }
+            try {
+                startActivity(intent)
+                return
+            } catch (e: Exception) {
+                // Try the next Chrome channel / fallback below.
+            }
+        }
+        for (chromePackage in chromePackages) {
+            val launch = packageManager.getLaunchIntentForPackage(chromePackage)
+            if (launch != null) {
+                try {
+                    startActivity(launch)
+                    return
+                } catch (e: Exception) {
+                    // Try the next Chrome channel.
+                }
+            }
+        }
+        Toast.makeText(
+            this,
+            "Chrome not found — open Chrome Settings > Autofill services",
             Toast.LENGTH_SHORT,
         ).show()
     }

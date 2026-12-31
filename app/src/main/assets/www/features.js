@@ -558,6 +558,10 @@ function updateAutofillSettingVisibility() {
   if (settingsButton) {
     settingsButton.classList.toggle('hidden', !(available && autofillEnabledInStorage()));
   }
+  const chromeButton = byId('openChromeAutofillSettingsBtn');
+  if (chromeButton) {
+    chromeButton.classList.toggle('hidden', !(available && autofillEnabledInStorage()));
+  }
   refreshAutofillDebug();
 }
 
@@ -1779,6 +1783,12 @@ byId('openAutofillSettingsBtn').addEventListener('click', () => {
   const bridge = window.AndroidVault;
   if (bridge && typeof bridge.openAutofillSettings === 'function') {
     try { bridge.openAutofillSettings(); } catch (e) {}
+  }
+});
+byId('openChromeAutofillSettingsBtn').addEventListener('click', () => {
+  const bridge = window.AndroidVault;
+  if (bridge && typeof bridge.openChromeAutofillSettings === 'function') {
+    try { bridge.openChromeAutofillSettings(); } catch (e) {}
   }
 });
 byId('openGeneratorTabBtn').addEventListener('click', openGeneratorTab);

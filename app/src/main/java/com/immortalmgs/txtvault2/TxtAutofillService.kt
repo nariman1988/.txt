@@ -46,6 +46,14 @@ class TxtAutofillService : AutofillService() {
 
     private data class FoundField(val id: AutofillId, val kind: FieldKind)
 
+    override fun onConnected() {
+        AutofillStore.appendLog(this, "connected")
+    }
+
+    override fun onDisconnected() {
+        AutofillStore.appendLog(this, "disconnected")
+    }
+
     override fun onFillRequest(
         request: FillRequest,
         cancellationSignal: CancellationSignal,
@@ -66,6 +74,14 @@ class TxtAutofillService : AutofillService() {
                 val root = structure.getWindowNodeAt(i).rootViewNode ?: continue
                 if (targetPackage == null) targetPackage = root.idPackage
                 collect(root, fields, domains)
+            }
+            if (targetPackage == packageName) {
+                // Never offer our own logins inside .txt itself; the
+                // vault UI is already there. (This also keeps the
+                // diagnostic log free of self-fill noise.)
+                AutofillStore.appendLog(this, "fill pkg=self ignored")
+                callback.onSuccess(null)
+                return
             }
             val usernameField = fields.firstOrNull { it.kind == FieldKind.USERNAME }
             val passwordField = fields.firstOrNull { it.kind == FieldKind.PASSWORD }
@@ -146,6 +162,20 @@ class TxtAutofillService : AutofillService() {
         val webDomain = node.webDomain
         if (!webDomain.isNullOrEmpty() && !domains.contains(webDomain)) {
             domains.add(webDomain)
+        } else if (webDomain.isNullOrEmpty()) {
+            // Compatibility mode (older Chrome and other browsers
+            // without a native autofill structure) reports no web
+            // domain; the browser's URL-bar node carries the page
+            // address as its text instead. Best-effort: only used
+            // for match ordering and the diagnostic log.
+            val entry = node.idEntry ?: ""
+            val text = node.text?.toString()?.trim() ?: ""
+            if (text.isNotEmpty() && entry.contains("url", ignoreCase = true)) {
+                val cleaned = text.removePrefix("https://").removePrefix("http://")
+                if (cleaned.isNotEmpty() && !domains.contains(cleaned)) {
+                    domains.add(cleaned)
+                }
+            }
         }
         // Deliberately no autofillType gate: browsers/WebViews often
         // report NONE (or no hints) for perfectly fillable inputs, so
@@ -161,10 +191,15 @@ class TxtAutofillService : AutofillService() {
     }
 
     private fun classify(node: AssistStructure.ViewNode): FieldKind? {
-        val hints = node.autofillHints?.map { it.lowercase(Locale.US) } ?: emptyList()
+        val hints = node.autofillHints?.mapNotNull { it?.lowercase(Locale.US) } ?: emptyList()
         val attrs = mutableMapOf<String, String>()
         node.htmlInfo?.attributes?.forEach { attribute ->
-            attrs[attribute.first.lowercase(Locale.US)] = attribute.second.lowercase(Locale.US)
+            // Web attributes can arrive with a null name or value
+            // (valueless attributes such as `required` on real-world
+            // login forms) — treat those as empty instead of throwing.
+            val keyName = (attribute.first ?: "").lowercase(Locale.US)
+            val value = (attribute.second ?: "").lowercase(Locale.US)
+            if (keyName.isNotEmpty()) attrs[keyName] = value
         }
         val type = attrs["type"] ?: ""
         val autocomplete = attrs["autocomplete"] ?: ""

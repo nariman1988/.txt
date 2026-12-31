@@ -327,12 +327,13 @@
     </div>
     <div id="autofillSettingWrap" class="hidden">
       <label class="sidebar-check" for="autofillToggle"><input type="checkbox" id="autofillToggle"> Autofill passwords</label>
-      <p class="sidebar-hint">Fill logins in other apps and browsers. Turn this on, then choose .txt as the autofill service in Android Settings. Logins are stored on this phone encrypted with a secure key and stay available while the vault is locked; turning this off deletes them.</p>
+      <p class="sidebar-hint">Fill logins in other apps and browsers. Turn this on, then choose .txt as the autofill service in Android Settings. Logins are stored on this phone encrypted with a secure key and stay available while the vault is locked; turning this off deletes them. In Chrome you also need: ⋮ → Settings → Autofill services → “Autofill using another service” (pick .txt), then Restart Chrome — otherwise Chrome never asks .txt.</p>
       <button class="sidebar-item hidden" id="openAutofillSettingsBtn" type="button">Choose .txt in Android Settings</button>
+      <button class="sidebar-item hidden" id="openChromeAutofillSettingsBtn" type="button">Open Chrome autofill settings</button>
       <p class="sidebar-hint autofill-debug hidden" id="autofillDebugLog" aria-live="polite"></p>
     </div>
     <div class="sidebar-bottom">
-      <div class="sidebar-version">.txt v1.4.17</div>
+      <div class="sidebar-version">.txt v1.4.18</div>
       <a class="footer-link" href="https://t.me/IMMORTAL_MGS" target="_blank" rel="noopener noreferrer" aria-label="Open Telegram messages for IMMORTAL_MGS">
         <svg class="footer-icon telegram-icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
         <span>Telegram: IMMORTAL_MGS</span>
@@ -504,6 +505,6 @@
 <div id="toast" class="toast hidden" role="status">Copied!</div>
 
 <script src="app.js?v=45"></script>
-<script src="features.js?v=24"></script>
+<script src="features.js?v=25"></script>
 </body>
 </html>
