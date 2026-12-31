@@ -29,6 +29,8 @@ object AutofillStore {
     private const val PREF_IV = "iv"
     private const val PREF_CIPHERTEXT = "ciphertext"
     private const val PREF_LOG = "debug_log"
+    private const val PREF_PENDING_IV = "pending_iv"
+    private const val PREF_PENDING_CIPHERTEXT = "pending_ciphertext"
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -52,28 +54,24 @@ object AutofillStore {
         return generator.generateKey()
     }
 
-    @Synchronized
-    fun save(context: Context, json: String) {
-        try {
+    private fun encrypt(context: Context, json: String): Pair<String, String>? {
+        return try {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.ENCRYPT_MODE, key())
             val ciphertext = cipher.doFinal(json.toByteArray(Charsets.UTF_8))
-            prefs(context).edit()
-                .putString(PREF_IV, Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
-                .putString(PREF_CIPHERTEXT, Base64.encodeToString(ciphertext, Base64.NO_WRAP))
-                .apply()
+            Base64.encodeToString(cipher.iv, Base64.NO_WRAP) to
+                Base64.encodeToString(ciphertext, Base64.NO_WRAP)
         } catch (e: Exception) {
-            // Store unavailable (e.g. keystore error): autofill simply
-            // offers nothing until the next successful sync.
+            // Store unavailable (e.g. keystore error): the caller
+            // simply keeps whatever it had before.
+            null
         }
     }
 
-    @Synchronized
-    fun load(context: Context): String? {
+    private fun decrypt(context: Context, ivText: String?, ciphertextText: String?): String? {
         return try {
-            val store = prefs(context)
-            val iv = Base64.decode(store.getString(PREF_IV, "") ?: "", Base64.NO_WRAP)
-            val ciphertext = Base64.decode(store.getString(PREF_CIPHERTEXT, "") ?: "", Base64.NO_WRAP)
+            val iv = Base64.decode(ivText ?: "", Base64.NO_WRAP)
+            val ciphertext = Base64.decode(ciphertextText ?: "", Base64.NO_WRAP)
             if (iv.isEmpty() || ciphertext.isEmpty()) {
                 null
             } else {
@@ -84,6 +82,54 @@ object AutofillStore {
         } catch (e: Exception) {
             null
         }
+    }
+
+    @Synchronized
+    fun save(context: Context, json: String) {
+        val encrypted = encrypt(context, json) ?: return
+        prefs(context).edit()
+            .putString(PREF_IV, encrypted.first)
+            .putString(PREF_CIPHERTEXT, encrypted.second)
+            .apply()
+    }
+
+    @Synchronized
+    fun load(context: Context): String? {
+        val store = prefs(context)
+        return decrypt(context, store.getString(PREF_IV, ""), store.getString(PREF_CIPHERTEXT, ""))
+    }
+
+    /**
+     * Logins the user confirmed at the in-browser save prompt
+     * (SaveAutofillActivity) but that have not been imported into
+     * the vault yet. Sealed with the same keystore key; wiped
+     * together with everything else when autofill is turned off.
+     */
+    @Synchronized
+    fun savePending(context: Context, json: String) {
+        val encrypted = encrypt(context, json) ?: return
+        prefs(context).edit()
+            .putString(PREF_PENDING_IV, encrypted.first)
+            .putString(PREF_PENDING_CIPHERTEXT, encrypted.second)
+            .apply()
+    }
+
+    @Synchronized
+    fun loadPending(context: Context): String? {
+        val store = prefs(context)
+        return decrypt(
+            context,
+            store.getString(PREF_PENDING_IV, ""),
+            store.getString(PREF_PENDING_CIPHERTEXT, ""),
+        )
+    }
+
+    @Synchronized
+    fun clearPending(context: Context) {
+        prefs(context).edit()
+            .remove(PREF_PENDING_IV)
+            .remove(PREF_PENDING_CIPHERTEXT)
+            .apply()
     }
 
     @Synchronized

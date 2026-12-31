@@ -127,6 +127,21 @@ class MainActivity : Activity() {
             runOnUiThread { if (!enabled) AutofillStore.clear(this@MainActivity) }
         }
 
+        /** Logins confirmed at the autofill save prompt, waiting to
+         *  be imported into the vault by the web UI on unlock. */
+        @android.webkit.JavascriptInterface
+        fun getPendingAutofillSaves(): String =
+            if (Build.VERSION.SDK_INT >= 26) {
+                AutofillStore.loadPending(this@MainActivity) ?: "[]"
+            } else {
+                "[]"
+            }
+
+        @android.webkit.JavascriptInterface
+        fun clearPendingAutofillSaves() {
+            runOnUiThread { AutofillStore.clearPending(this@MainActivity) }
+        }
+
         @android.webkit.JavascriptInterface
         fun getAutofillDebugLog(): String =
             if (Build.VERSION.SDK_INT >= 26) AutofillStore.debugLog(this@MainActivity) else ""

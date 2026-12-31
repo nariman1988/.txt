@@ -1,6 +1,8 @@
 package com.immortalmgs.txtvault2
 
+import android.app.PendingIntent
 import android.app.assist.AssistStructure
+import android.content.Intent
 import android.os.Build
 import android.os.CancellationSignal
 import android.service.autofill.AutofillService
@@ -9,6 +11,7 @@ import android.service.autofill.FillCallback
 import android.service.autofill.FillRequest
 import android.service.autofill.FillResponse
 import android.service.autofill.SaveCallback
+import android.service.autofill.SaveInfo
 import android.service.autofill.SaveRequest
 import android.view.autofill.AutofillId
 import android.view.autofill.AutofillValue
@@ -26,9 +29,11 @@ import java.util.Locale
  * password fields, then offer datasets from the keystore-encrypted
  * credential list synced by the web UI (see [AutofillStore]):
  * entries matching the asking site/app first, then every other
- * entry below so the user can still pick one. We never capture or
- * save credentials typed into other apps — the vault stays the
- * only source of truth.
+ * entry below so the user can still pick one. When a login form is
+ * submitted in another app/browser, onSaveRequest asks the user
+ * (via SaveAutofillActivity) whether to keep the new login; only
+ * on an explicit yes is it queued (encrypted) for import into the
+ * vault the next time .txt is unlocked.
  */
 @RequiresApi(Build.VERSION_CODES.O)
 class TxtAutofillService : AutofillService() {
@@ -44,7 +49,19 @@ class TxtAutofillService : AutofillService() {
 
     private enum class FieldKind { USERNAME, PASSWORD }
 
-    private data class FoundField(val id: AutofillId, val kind: FieldKind)
+    private data class FoundField(
+        val id: AutofillId,
+        val kind: FieldKind,
+        val strong: Boolean,
+        val value: String,
+        val descriptor: String,
+    )
+
+    private data class Classification(
+        val kind: FieldKind,
+        val strong: Boolean,
+        val descriptor: String,
+    )
 
     override fun onConnected() {
         AutofillStore.appendLog(this, "connected")
@@ -83,8 +100,8 @@ class TxtAutofillService : AutofillService() {
                 callback.onSuccess(null)
                 return
             }
-            val usernameField = fields.firstOrNull { it.kind == FieldKind.USERNAME }
-            val passwordField = fields.firstOrNull { it.kind == FieldKind.PASSWORD }
+            val usernameField = pickField(fields, FieldKind.USERNAME)
+            val passwordField = pickField(fields, FieldKind.PASSWORD)
             val domainSoFar = domains.firstOrNull()?.let { normalizeHost(it) } ?: "-"
             if (passwordField == null) {
                 AutofillStore.appendLog(
@@ -92,6 +109,12 @@ class TxtAutofillService : AutofillService() {
                     "fill pkg=$targetPackage domain=$domainSoFar NO password field " +
                         "(user=${usernameField != null}, fields=${fields.size})",
                 )
+                if (fields.isNotEmpty()) {
+                    AutofillStore.appendLog(
+                        this,
+                        "classified: " + fields.joinToString(" | ") { it.descriptor },
+                    )
+                }
                 callback.onSuccess(null)
                 return
             }
@@ -111,6 +134,22 @@ class TxtAutofillService : AutofillService() {
                 credentials.filterNot { isMatch(it, domain, appLabel) }
 
             val responseBuilder = FillResponse.Builder()
+            // Ask to save when a login is submitted on this form.
+            // FLAG_SAVE_ON_ALL_VIEWS_INVISIBLE matters on the web,
+            // where the autofill context is not always committed at
+            // submit time.
+            val saveInfo = SaveInfo.Builder(
+                SaveInfo.SAVE_DATA_TYPE_PASSWORD,
+                arrayOfNotNull(usernameField?.id, passwordField.id),
+            )
+                .setFlags(SaveInfo.FLAG_SAVE_ON_ALL_VIEWS_INVISIBLE)
+                .build()
+            responseBuilder.setSaveInfo(saveInfo)
+            AutofillStore.appendLog(
+                this,
+                "picked U[${usernameField?.descriptor ?: "-"}] " +
+                    "P[${passwordField.descriptor}]",
+            )
             var added = 0
             for (credential in ordered) {
                 if (added >= MAX_DATASETS) break
@@ -147,10 +186,72 @@ class TxtAutofillService : AutofillService() {
     }
 
     override fun onSaveRequest(request: SaveRequest, callback: SaveCallback) {
-        // We do not save credentials typed into other apps; the vault
-        // (edited inside .txt) is the only source of truth.
-        callback.onSuccess()
+        try {
+            val contexts = request.fillContexts
+            if (contexts.isNullOrEmpty()) {
+                callback.onSuccess()
+                return
+            }
+            val structure = contexts.last().structure
+            val fields = mutableListOf<FoundField>()
+            val domains = mutableListOf<String>()
+            var targetPackage: String? = structure.activityComponent?.packageName
+            for (i in 0 until structure.windowNodeCount) {
+                val root = structure.getWindowNodeAt(i).rootViewNode ?: continue
+                if (targetPackage == null) targetPackage = root.idPackage
+                collect(root, fields, domains)
+            }
+            if (targetPackage == null || targetPackage == packageName) {
+                callback.onSuccess()
+                return
+            }
+            val usernameValue =
+                pickField(fields, FieldKind.USERNAME)?.value ?: ""
+            val passwordValue =
+                pickField(fields, FieldKind.PASSWORD)?.value ?: ""
+            val domain = domains.firstOrNull()?.let { normalizeHost(it) } ?: ""
+            if (passwordValue.isEmpty()) {
+                AutofillStore.appendLog(
+                    this,
+                    "save ignored pkg=$targetPackage domain=${domain.ifEmpty { "-" }} " +
+                        "no password value (userLen=${usernameValue.length})",
+                )
+                callback.onSuccess()
+                return
+            }
+            AutofillStore.appendLog(
+                this,
+                "save prompt domain=${domain.ifEmpty { "-" }} " +
+                    "user=${usernameValue.isNotEmpty()} passLen=${passwordValue.length}",
+            )
+            // The system launches this confirmation activity; the
+            // user decides there, and only an explicit Save queues
+            // the login (encrypted) for import into the vault.
+            val intent = Intent(this, SaveAutofillActivity::class.java).apply {
+                putExtra(SaveAutofillActivity.EXTRA_DOMAIN, domain)
+                putExtra(SaveAutofillActivity.EXTRA_USERNAME, usernameValue)
+                putExtra(SaveAutofillActivity.EXTRA_PASSWORD, passwordValue)
+                putExtra(SaveAutofillActivity.EXTRA_PACKAGE, targetPackage ?: "")
+            }
+            val pendingIntent = PendingIntent.getActivity(
+                this,
+                SAVE_REQUEST_CODE,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            callback.onSuccess(pendingIntent.intentSender)
+        } catch (e: Exception) {
+            AutofillStore.appendLog(this, "save error: ${e.javaClass.simpleName}")
+            try {
+                callback.onSuccess()
+            } catch (ignored: Exception) {
+            }
+        }
     }
+
+    private fun pickField(fields: List<FoundField>, kind: FieldKind): FoundField? =
+        fields.firstOrNull { it.kind == kind && it.strong }
+            ?: fields.firstOrNull { it.kind == kind }
 
     // ---------------------------------------------------------------- parsing
 
@@ -183,14 +284,24 @@ class TxtAutofillService : AutofillService() {
         // hints/HTML attributes/id/hint text below.
         val autofillId = node.autofillId
         if (autofillId != null) {
-            classify(node)?.let { fields.add(FoundField(autofillId, it)) }
+            classify(node)?.let { classification ->
+                fields.add(
+                    FoundField(
+                        id = autofillId,
+                        kind = classification.kind,
+                        strong = classification.strong,
+                        value = node.text?.toString() ?: "",
+                        descriptor = classification.descriptor,
+                    ),
+                )
+            }
         }
         for (i in 0 until node.childCount) {
             collect(node.getChildAt(i), fields, domains)
         }
     }
 
-    private fun classify(node: AssistStructure.ViewNode): FieldKind? {
+    private fun classify(node: AssistStructure.ViewNode): Classification? {
         val hints = node.autofillHints?.mapNotNull { it?.lowercase(Locale.US) } ?: emptyList()
         val attrs = mutableMapOf<String, String>()
         node.htmlInfo?.attributes?.forEach { attribute ->
@@ -210,23 +321,47 @@ class TxtAutofillService : AutofillService() {
             node.hint ?: "",
         ).joinToString(" ").lowercase(Locale.US)
 
-        val isPassword = type == "password" ||
+        // Strong signals (real input type, autofill hints,
+        // autocomplete) beat weak keyword matches in name/id/hint
+        // text: a look-alike field earlier in the tree must not win
+        // over the actual password/username input.
+        val strongPassword = type == "password" ||
             hints.any { it.contains("password") } ||
-            autocomplete.contains("password") ||
-            nameId.contains("password") || nameId.contains("passwd") ||
+            autocomplete.contains("password")
+        val weakPassword = nameId.contains("password") || nameId.contains("passwd") ||
             nameId.contains("pwd") || nameId.contains("pass")
-        if (isPassword) return FieldKind.PASSWORD
-
-        val isUsername = type == "email" || type == "tel" ||
+        val strongUsername = type == "email" || type == "tel" ||
             hints.any {
                 it.contains("username") || it == "user" || it.contains("user") ||
                     it.contains("email") || it.contains("phone")
             } ||
             autocomplete.contains("username") || autocomplete.contains("email") ||
-            autocomplete.contains("phone") || autocomplete.contains("tel") ||
-            nameId.contains("user") || nameId.contains("login") ||
+            autocomplete.contains("phone") || autocomplete.contains("tel")
+        val weakUsername = nameId.contains("user") || nameId.contains("login") ||
             nameId.contains("email") || nameId.contains("e-mail") || nameId.contains("phone")
-        return if (isUsername) FieldKind.USERNAME else null
+
+        // Metadata-only descriptor for the diagnostic log (never the
+        // field's value), e.g. to see which node was picked as the
+        // password field when filling goes wrong on some site.
+        val descriptor = listOf(
+            "hints=${hints.joinToString(",")}",
+            if (type.isNotEmpty()) "type=$type" else "",
+            if (autocomplete.isNotEmpty()) "ac=$autocomplete" else "",
+            if ((attrs["name"] ?: "").isNotEmpty()) "name=${attrs["name"]}" else "",
+            if ((attrs["id"] ?: "").isNotEmpty()) "idattr=${attrs["id"]}" else "",
+            if ((node.idEntry ?: "").isNotEmpty()) "entry=${node.idEntry}" else "",
+            if ((node.hint ?: "").isNotEmpty()) "hint=${node.hint}" else "",
+        ).filter { it.isNotEmpty() }.joinToString(" ")
+            .replace(Regex("[\r\n]+"), " ")
+            .take(140)
+
+        return when {
+            strongPassword -> Classification(FieldKind.PASSWORD, true, "P*$descriptor")
+            weakPassword -> Classification(FieldKind.PASSWORD, false, "P~$descriptor")
+            strongUsername -> Classification(FieldKind.USERNAME, true, "U*$descriptor")
+            weakUsername -> Classification(FieldKind.USERNAME, false, "U~$descriptor")
+            else -> null
+        }
     }
 
     // ------------------------------------------------------------- credentials
@@ -307,5 +442,6 @@ class TxtAutofillService : AutofillService() {
 
     private companion object {
         const val MAX_DATASETS = 30
+        const val SAVE_REQUEST_CODE = 1001
     }
 }

@@ -44,5 +44,11 @@
                 android:resource="@xml/autofill_service" />
         </service>
 
+        <activity
+            android:name=".SaveAutofillActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Dialog.NoActionBar" />
+
     </application>
 </manifest>

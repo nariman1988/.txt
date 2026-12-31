@@ -526,8 +526,101 @@ function autofillCredentialsList() {
   return list.filter(credential => credential.password);
 }
 
+let pendingAutofillImporting = false;
+
+// Logins confirmed at the in-browser "Save to .txt?" prompt are
+// queued (encrypted) on the native side. On unlock — sync runs
+// from every unlock path — import them into the vault: update the
+// password when the site + username already exist, add an account
+// when the site exists under another name, otherwise create a new
+// entry with the website address and username/email. The queue is
+// cleared before importing so a re-entrant save() cannot loop.
+function importPendingAutofillSaves() {
+  if (pendingAutofillImporting || !vaultUnlocked) return;
+  const bridge = window.AndroidVault;
+  if (!bridge || typeof bridge.getPendingAutofillSaves !== 'function') return;
+  let items = [];
+  try { items = JSON.parse(bridge.getPendingAutofillSaves() || '[]'); } catch (e) { return; }
+  if (!Array.isArray(items) || !items.length) return;
+  pendingAutofillImporting = true;
+  try {
+    if (typeof bridge.clearPendingAutofillSaves === 'function') {
+      try { bridge.clearPendingAutofillSaves(); } catch (e) {}
+    }
+    let changed = false;
+    const savedNames = [];
+    items.forEach(item => {
+      const domain = String(item.domain || '').trim().toLowerCase();
+      const username = String(item.username || '').trim();
+      const password = String(item.password || '');
+      if (!password) return;
+      let hostEntry = null;
+      if (domain) {
+        entries.forEach(entry => {
+          if (hostEntry) return;
+          const host = autofillHostFromUrl(entry.url) ||
+            String(entry.site || '').trim().toLowerCase();
+          if (host && (host === domain || host.endsWith('.' + domain) || domain.endsWith('.' + host))) {
+            hostEntry = entry;
+          }
+        });
+      }
+      let handled = false;
+      if (hostEntry) {
+        const accounts = entryAccounts(hostEntry)
+          .map(account => ({ label: account.label, password: account.password, fields: account.fields }));
+        const index = username
+          ? accounts.findIndex(account =>
+              autofillFieldValue(account.fields, ['username', 'user', 'login', 'email', 'e-mail', 'mail']) === username)
+          : -1;
+        if (index >= 0) {
+          accounts[index].password = password;
+          handled = true;
+        } else if (accounts.length) {
+          accounts.push({
+            label: '',
+            password,
+            fields: username ? [{ label: 'Username', value: username }] : []
+          });
+          handled = true;
+        }
+        if (handled && accounts.length) {
+          hostEntry.accounts = accounts;
+          hostEntry.password = accounts[0].password;
+          hostEntry.fields = accounts[0].fields;
+          changed = true;
+        }
+      }
+      if (!handled) {
+        entries.unshift({
+          id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
+          site: domain || 'Login',
+          url: domain ? 'https://' + domain : '',
+          password,
+          accountLabel: '',
+          fields: username ? [{ label: 'Username', value: username }] : [],
+          notes: '',
+          updated: Date.now()
+        });
+        changed = true;
+      }
+      savedNames.push(domain || (hostEntry && hostEntry.site) || 'login');
+    });
+    if (changed) {
+      save();
+      if (typeof render === 'function') render();
+      showToast(savedNames.length > 1
+        ? 'Saved ' + savedNames.length + ' login(s) from autofill'
+        : 'Saved login for ' + (savedNames[0] || 'site') + ' to .txt');
+    }
+  } finally {
+    pendingAutofillImporting = false;
+  }
+}
+
 function syncAutofillCredentials() {
   if (!autofillEnabledInStorage() || !vaultUnlocked) return;
+  importPendingAutofillSaves();
   const bridge = autofillBridge();
   if (!bridge || typeof bridge.setAutofillCredentials !== 'function') return;
   try {
