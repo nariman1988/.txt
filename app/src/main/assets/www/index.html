@@ -21,7 +21,7 @@
 <title>.txt</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=48">
+<link rel="stylesheet" href="styles.css?v=49">
 </head>
 <body>
 
@@ -325,13 +325,6 @@
       <label class="sidebar-check" for="fingerprintToggle"><input type="checkbox" id="fingerprintToggle"> Fingerprint unlock</label>
       <p class="sidebar-hint">Confirm your master password once to turn it on — then the lock screen offers fingerprint unlock automatically. Only works when a master password is set; the password always still works too.</p>
     </div>
-    <div id="autofillSettingWrap" class="hidden">
-      <label class="sidebar-check" for="autofillToggle"><input type="checkbox" id="autofillToggle"> Autofill passwords</label>
-      <p class="sidebar-hint">Fill logins in other apps and browsers. Turn this on, then choose .txt as the autofill service in Android Settings. Logins are stored on this phone encrypted with a secure key and stay available while the vault is locked; turning this off deletes them. In Chrome you also need: ⋮ → Settings → Autofill services → “Autofill using another service” (pick .txt), then Restart Chrome — otherwise Chrome never asks .txt.</p>
-      <button class="sidebar-item hidden" id="openAutofillSettingsBtn" type="button">Choose .txt in Android Settings</button>
-      <button class="sidebar-item hidden" id="openChromeAutofillSettingsBtn" type="button">Open Chrome autofill settings</button>
-      <p class="sidebar-hint autofill-debug hidden" id="autofillDebugLog" aria-live="polite"></p>
-    </div>
     <div class="sidebar-bottom">
       <div class="sidebar-version">.txt v1.4.22</div>
       <a class="footer-link" href="https://t.me/IMMORTAL_MGS" target="_blank" rel="noopener noreferrer" aria-label="Open Telegram messages for IMMORTAL_MGS">
@@ -504,7 +497,7 @@
 </div>
 <div id="toast" class="toast hidden" role="status">Copied!</div>
 
-<script src="app.js?v=45"></script>
-<script src="features.js?v=28"></script>
+<script src="app.js?v=46"></script>
+<script src="features.js?v=29"></script>
 </body>
 </html>

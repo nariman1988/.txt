@@ -40,7 +40,6 @@ var SESSION_INVALID_KEY = '.txt_vault_session_invalid';
 var PLAIN_SESSION_KEY = '.txt_vault_plain_session';
 var THEME_STORAGE_KEY = '.txt_theme';
 var FINGERPRINT_PREF_KEY = '.txt_fingerprint_enabled';
-var AUTOFILL_PREF_KEY = '.txt_autofill_enabled';
 var textEncoder = new TextEncoder();
 var textDecoder = new TextDecoder();
 
@@ -49,6 +48,15 @@ var entryReorderBusy = false;
 var entryFieldReorderBusy = false;
 var draggedEntryId = null;
 var editingId = null;
+// In-memory-only drafts of unfinished forms (entry form, master
+// password modal, first-setup master password). lockVault() still
+// wipes the visible form fields, but the draft is kept in this
+// variable and restored after the next unlock, so leaving the app
+// mid-entry (auto-lock) does not lose what was being typed. Drafts
+// are never written to storage and die with the page.
+var entryFormDraft = null;
+var securityFormDraft = null;
+var setupPasswordDraft = null;
 var detailEntryId = null;
 var deleteEntryId = null;
 var deleteBusy = false;
@@ -392,7 +400,6 @@ async function save() {
       entries
     }));
     localStorage.removeItem(LEGACY_STORAGE_KEY);
-    if (typeof syncAutofillCredentials === 'function') syncAutofillCredentials();
     return;
   }
   if (!vaultKey || !vaultSalt) throw new Error('Vault is locked');
@@ -407,7 +414,6 @@ async function save() {
   localStorage.setItem(VAULT_STORAGE_KEY, JSON.stringify(record));
   // Remove the old plaintext prototype data after a successful encrypted write.
   localStorage.removeItem(LEGACY_STORAGE_KEY);
-  if (typeof syncAutofillCredentials === 'function') syncAutofillCredentials();
   saveSession(null);
 }
 
@@ -507,6 +513,12 @@ function configureAuthForm(mode) {
   clearAuthInputs();
   byId('noMasterCheckbox').checked = false;
   updateNoMasterChoice();
+  if (setup && setupPasswordDraft) {
+    byId('masterInput').value = setupPasswordDraft.master || '';
+    byId('confirmInput').value = setupPasswordDraft.confirm || '';
+    byId('noMasterCheckbox').checked = !!setupPasswordDraft.noMaster;
+    updateNoMasterChoice();
+  }
   updateFingerprintUnlockButton();
 }
 
@@ -596,9 +608,11 @@ function showApp() {
   setAppVisible(true);
   updateVaultModeUI();
   if (typeof updateSecurityButtons === 'function') updateSecurityButtons();
-  if (typeof syncAutofillCredentials === 'function') syncAutofillCredentials();
   render();
   scheduleIdleLock();
+  if (restoreEntryFormDraft() || restoreSecurityFormDraft()) {
+    showToast('Restored your unfinished password form');
+  }
 }
 
 function clearIdleTimer() {
@@ -631,6 +645,7 @@ function noteActivity() {
 
 function handleVisibilityChange() {
   if (!vaultUnlocked) {
+    if (document.hidden) captureSetupPasswordDraft();
     clearIdleTimer();
     return;
   }
@@ -650,7 +665,10 @@ function handleVisibilityChange() {
 }
 
 function handlePageHide() {
-  if (!vaultUnlocked) return;
+  if (!vaultUnlocked) {
+    captureSetupPasswordDraft();
+    return;
+  }
   awayStartedAt = Date.now();
   clearIdleTimer();
   saveSession(awayStartedAt);
@@ -674,8 +692,107 @@ function handlePageShow(event) {
   scheduleIdleLock();
 }
 
+function captureSetupPasswordDraft() {
+  if (vaultUnlocked || authMode !== 'setup') return;
+  const draft = {
+    master: byId('masterInput').value,
+    confirm: byId('confirmInput').value,
+    noMaster: byId('noMasterCheckbox').checked
+  };
+  setupPasswordDraft = (draft.master || draft.confirm || draft.noMaster) ? draft : null;
+}
+
+function captureEntryFormDraft() {
+  const overlay = byId('modalOverlay');
+  if (!overlay || overlay.classList.contains('hidden')) return null;
+  const fields = [...document.querySelectorAll('#fieldsList .field-row')].map(row => ({
+    label: row.querySelector('.field-label-input')?.value || '',
+    value: row.querySelector('.field-value-input')?.value || ''
+  }));
+  const accounts = [...document.querySelectorAll('#accountsList .account-row')].map(row => ({
+    label: row.querySelector('.account-name-input')?.value || '',
+    password: row.querySelector('.account-password-input')?.value || '',
+    fields: [...row.querySelectorAll('.account-field-row')].map(fieldRow => ({
+      label: fieldRow.querySelector('.account-field-label-input')?.value || '',
+      value: fieldRow.querySelector('.account-field-value-input')?.value || ''
+    }))
+  }));
+  const draft = {
+    editingId,
+    site: byId('fSite').value,
+    accountLabel: byId('fAccountLabel').value,
+    url: byId('fUrl').value,
+    password: byId('fPassword').value,
+    notes: byId('fNotes').value,
+    fields,
+    accounts
+  };
+  const hasValue = draft.site.trim() || draft.accountLabel.trim() || draft.url.trim() ||
+    draft.password || draft.notes.trim() ||
+    fields.some(field => field.value.trim()) ||
+    accounts.some(account => account.password || account.label.trim() ||
+      account.fields.some(field => field.value.trim()));
+  return hasValue ? draft : null;
+}
+
+function captureSecurityFormDraft() {
+  const modal = byId('securityModal');
+  if (!modal || modal.classList.contains('hidden')) return null;
+  let mode = 'change';
+  try { mode = securityMode || mode; } catch (e) {}
+  const draft = {
+    mode,
+    current: byId('currentMasterPassword').value,
+    next: byId('newMasterPassword').value,
+    confirmation: byId('confirmNewMasterPassword').value
+  };
+  return (draft.current || draft.next || draft.confirmation) ? draft : null;
+}
+
+function restoreEntryFormDraft() {
+  const draft = entryFormDraft;
+  entryFormDraft = null;
+  if (!draft || !vaultUnlocked) return false;
+  editingId = draft.editingId;
+  byId('modalTitle').textContent = draft.editingId ? 'Edit Password' : 'New Password';
+  byId('saveBtn').textContent = draft.editingId ? 'Save Changes' : 'Save Password';
+  byId('fSite').value = draft.site || '';
+  byId('fAccountLabel').value = draft.accountLabel || '';
+  byId('fUrl').value = draft.url || '';
+  byId('fPassword').value = draft.password || '';
+  byId('fPassword').type = 'password';
+  byId('fNotes').value = draft.notes || '';
+  byId('fieldsList').innerHTML = '';
+  (draft.fields && draft.fields.length ? draft.fields : [{ label: 'Email', value: '' }])
+    .forEach(field => addFieldRow(field.label, field.value));
+  byId('accountsList').innerHTML = '';
+  (draft.accounts || []).forEach(account => addAccountRow(account.label, account.password, account.fields));
+  updateStrength();
+  byId('modalOverlay').classList.remove('hidden');
+  document.body.classList.add('editing-active');
+  return true;
+}
+
+function restoreSecurityFormDraft() {
+  const draft = securityFormDraft;
+  securityFormDraft = null;
+  if (!draft || !vaultUnlocked || typeof openSecurityModal !== 'function') return false;
+  openSecurityModal(draft.mode);
+  byId('currentMasterPassword').value = draft.current || '';
+  byId('newMasterPassword').value = draft.next || '';
+  byId('confirmNewMasterPassword').value = draft.confirmation || '';
+  return true;
+}
+
 function lockVault() {
   fingerprintAutoPromptAttempted = false;
+  if (vaultUnlocked) {
+    // Keep unfinished forms restorable after the next unlock; the
+    // visible fields are still wiped below, only the in-memory
+    // draft variables carry the values across the lock.
+    entryFormDraft = captureEntryFormDraft();
+    securityFormDraft = captureSecurityFormDraft();
+  }
   if (typeof resetVaultFeatures === 'function') resetVaultFeatures();
   closeModal();
   if (typeof resetDeleteConfirmation === 'function') resetDeleteConfirmation();
@@ -714,6 +831,7 @@ function lockVault() {
   byId('fPassword').type = 'password';
   byId('fNotes').value = '';
   byId('fieldsList').innerHTML = '';
+  byId('accountsList').innerHTML = '';
   if (wasPlain) showPlainUnlockScreen();
   else showUnlockScreen();
   showToast('Vault locked');
@@ -722,6 +840,7 @@ function lockVault() {
 function backFromLock() {
   const wasSetup = authMode === 'setup';
   clearAuthInputs();
+  setupPasswordDraft = null;
   fingerprintAutoPromptAttempted = false;
   // Back must never reveal the vault, even if state was restored unexpectedly.
   if (!wasSetup && vaultUnlocked) lockVault();
@@ -817,6 +936,7 @@ async function setupVault() {
     vaultUnlocked = true;
     localStorage.removeItem(SESSION_INVALID_KEY);
     clearAuthInputs();
+    setupPasswordDraft = null;
     showApp();
     saveSession(null);
     showToast('Vault created');

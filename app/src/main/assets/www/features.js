@@ -104,7 +104,6 @@ function initCustomSelects() {
 
 function openSidebar() {
   if (!vaultUnlocked) return;
-  refreshAutofillDebug();
   byId('sidebar').classList.remove('hidden');
   byId('sidebarOverlay').classList.remove('hidden');
   byId('menuBtn').setAttribute('aria-expanded', 'true');
@@ -389,7 +388,6 @@ function updateSecurityButtons() {
   byId('fingerprintSettingWrap').classList.toggle('hidden', plain);
   const box = byId('fingerprintToggle');
   if (box) box.checked = !plain && fingerprintEnabledInStorage();
-  updateAutofillSettingVisibility();
 }
 
 function fingerprintEnabledInStorage() {
@@ -461,233 +459,6 @@ function onFingerprintEnrollResult(success, message) {
   } else {
     if (box) box.checked = false;
     if (message) showToast(message);
-  }
-}
-
-// ANDROID AUTOFILL: when the sidebar toggle is on, the login list is
-// synced (on unlock and after every save) to the native side, which
-// seals it with an AndroidKeyStore key for TxtAutofillService to
-// read in other apps/browsers. It deliberately stays synced while
-// the vault is locked — that is what makes autofill usable — and is
-// wiped only when the toggle is turned off.
-function autofillBridge() {
-  const bridge = window.AndroidVault;
-  return bridge && typeof bridge.autofillAvailable === 'function' && bridge.autofillAvailable()
-    ? bridge
-    : null;
-}
-
-function autofillEnabledInStorage() {
-  try { return localStorage.getItem(AUTOFILL_PREF_KEY) === '1'; } catch (e) { return false; }
-}
-
-function setAutofillEnabledPref(on) {
-  try {
-    if (on) localStorage.setItem(AUTOFILL_PREF_KEY, '1');
-    else localStorage.removeItem(AUTOFILL_PREF_KEY);
-  } catch (e) {}
-}
-
-function autofillHostFromUrl(url) {
-  try {
-    const text = String(url || '').trim();
-    if (!text) return '';
-    const parsed = new URL(/^https?:\/\//i.test(text) ? text : 'https://' + text);
-    return parsed.hostname.toLowerCase();
-  } catch (e) {
-    return '';
-  }
-}
-
-function autofillFieldValue(fields, labels) {
-  for (const label of labels) {
-    const found = (fields || []).find(field => String(field.label || '').trim().toLowerCase() === label);
-    if (found && found.value) return found.value;
-  }
-  return '';
-}
-
-function autofillIdentityValue(fields, kind) {
-  const patterns = {
-    username: ['user', 'login'],
-    email: ['mail'],
-    phone: ['phone', 'mobile', 'tel']
-  }[kind] || [];
-  const found = (fields || []).find(field => {
-    if (!field || !field.value) return false;
-    const label = String(field.label || '').trim().toLowerCase();
-    return patterns.some(pattern => label.includes(pattern));
-  });
-  return found ? found.value : '';
-}
-
-function autofillCredentialsList() {
-  const list = [];
-  entries.forEach(entry => {
-    entryAccounts(entry).forEach(account => {
-      const fields = account.fields || [];
-      list.push({
-        site: entry.site || '',
-        url: entry.url || '',
-        host: autofillHostFromUrl(entry.url),
-        label: account.label || entry.accountLabel || '',
-        // Keep the identity values separate: the autofill service
-        // offers each login once per value (username / email /
-        // phone) and the user picks the one the site expects,
-        // always with the same password. Labels are matched by
-        // containment so "E-mail address", "Phone number" etc. work.
-        username: autofillIdentityValue(fields, 'username'),
-        email: autofillIdentityValue(fields, 'email'),
-        phone: autofillIdentityValue(fields, 'phone'),
-        password: account.password || ''
-      });
-    });
-  });
-  return list.filter(credential => credential.password);
-}
-
-let pendingAutofillImporting = false;
-
-// Logins confirmed at the in-browser "Save to .txt?" prompt are
-// queued (encrypted) on the native side. On unlock — sync runs
-// from every unlock path — import them into the vault: update the
-// password when the site + username already exist, add an account
-// when the site exists under another name, otherwise create a new
-// entry with the website address and username/email. The queue is
-// cleared before importing so a re-entrant save() cannot loop.
-function importPendingAutofillSaves() {
-  if (pendingAutofillImporting || !vaultUnlocked) return;
-  const bridge = window.AndroidVault;
-  if (!bridge || typeof bridge.getPendingAutofillSaves !== 'function') return;
-  let items = [];
-  try { items = JSON.parse(bridge.getPendingAutofillSaves() || '[]'); } catch (e) { return; }
-  if (!Array.isArray(items) || !items.length) return;
-  pendingAutofillImporting = true;
-  try {
-    if (typeof bridge.clearPendingAutofillSaves === 'function') {
-      try { bridge.clearPendingAutofillSaves(); } catch (e) {}
-    }
-    let changed = false;
-    const savedNames = [];
-    items.forEach(item => {
-      const domain = String(item.domain || '').trim().toLowerCase();
-      const username = String(item.username || '').trim();
-      const password = String(item.password || '');
-      if (!password) return;
-      let hostEntry = null;
-      if (domain) {
-        entries.forEach(entry => {
-          if (hostEntry) return;
-          const host = autofillHostFromUrl(entry.url) ||
-            String(entry.site || '').trim().toLowerCase();
-          if (host && (host === domain || host.endsWith('.' + domain) || domain.endsWith('.' + host))) {
-            hostEntry = entry;
-          }
-        });
-      }
-      let handled = false;
-      if (hostEntry) {
-        const accounts = entryAccounts(hostEntry)
-          .map(account => ({ label: account.label, password: account.password, fields: account.fields }));
-        const index = username
-          ? accounts.findIndex(account =>
-              autofillFieldValue(account.fields, ['username', 'user', 'login', 'email', 'e-mail', 'mail']) === username)
-          : -1;
-        if (index >= 0) {
-          accounts[index].password = password;
-          handled = true;
-        } else if (accounts.length) {
-          accounts.push({
-            label: '',
-            password,
-            fields: username ? [{ label: 'Username', value: username }] : []
-          });
-          handled = true;
-        }
-        if (handled && accounts.length) {
-          hostEntry.accounts = accounts;
-          hostEntry.password = accounts[0].password;
-          hostEntry.fields = accounts[0].fields;
-          changed = true;
-        }
-      }
-      if (!handled) {
-        entries.unshift({
-          id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
-          site: domain || 'Login',
-          url: domain ? 'https://' + domain : '',
-          password,
-          accountLabel: '',
-          fields: username ? [{ label: 'Username', value: username }] : [],
-          notes: '',
-          updated: Date.now()
-        });
-        changed = true;
-      }
-      savedNames.push(domain || (hostEntry && hostEntry.site) || 'login');
-    });
-    if (changed) {
-      save();
-      if (typeof render === 'function') render();
-      showToast(savedNames.length > 1
-        ? 'Saved ' + savedNames.length + ' login(s) from autofill'
-        : 'Saved login for ' + (savedNames[0] || 'site') + ' to .txt');
-    }
-  } finally {
-    pendingAutofillImporting = false;
-  }
-}
-
-function syncAutofillCredentials() {
-  if (!autofillEnabledInStorage() || !vaultUnlocked) return;
-  importPendingAutofillSaves();
-  const bridge = autofillBridge();
-  if (!bridge || typeof bridge.setAutofillCredentials !== 'function') return;
-  try {
-    bridge.setAutofillCredentials(JSON.stringify(autofillCredentialsList()));
-  } catch (e) {}
-}
-
-function refreshAutofillDebug() {
-  const element = byId('autofillDebugLog');
-  if (!element) return;
-  const bridge = window.AndroidVault;
-  let log = '';
-  if (bridge && typeof bridge.getAutofillDebugLog === 'function') {
-    try { log = bridge.getAutofillDebugLog() || ''; } catch (e) {}
-  }
-  element.textContent = log;
-  element.classList.toggle('hidden', !log);
-}
-
-function updateAutofillSettingVisibility() {
-  const wrap = byId('autofillSettingWrap');
-  if (!wrap) return;
-  const available = !!autofillBridge();
-  wrap.classList.toggle('hidden', !available);
-  const box = byId('autofillToggle');
-  if (box) box.checked = autofillEnabledInStorage();
-  const settingsButton = byId('openAutofillSettingsBtn');
-  if (settingsButton) {
-    settingsButton.classList.toggle('hidden', !(available && autofillEnabledInStorage()));
-  }
-  const chromeButton = byId('openChromeAutofillSettingsBtn');
-  if (chromeButton) {
-    chromeButton.classList.toggle('hidden', !(available && autofillEnabledInStorage()));
-  }
-  refreshAutofillDebug();
-}
-
-function setAutofillEnabled(on, showMessage = true) {
-  setAutofillEnabledPref(on);
-  const bridge = window.AndroidVault;
-  if (bridge && typeof bridge.setAutofillEnabled === 'function') {
-    try { bridge.setAutofillEnabled(on); } catch (e) {}
-  }
-  updateAutofillSettingVisibility();
-  if (on) syncAutofillCredentials();
-  if (showMessage) {
-    showToast(on ? 'Autofill on — choose .txt in Android Settings' : 'Autofill off');
   }
 }
 
@@ -1830,7 +1601,6 @@ function initializeVaultSettings() {
     }
   }
   if (fingerprintBox) fingerprintBox.checked = fingerprintOn;
-  updateAutofillSettingVisibility();
 }
 
 // SIDEBAR AND DIALOG EVENTS
@@ -1880,30 +1650,6 @@ byId('fingerprintToggle').addEventListener('change', event => {
   openFingerprintModal();
 });
 byId('fingerprintConfirmBtn').addEventListener('click', confirmFingerprintEnable);
-byId('autofillToggle').addEventListener('change', event => {
-  if (!event.target.checked) {
-    setAutofillEnabled(false, true);
-    return;
-  }
-  if (!autofillBridge()) {
-    event.target.checked = false;
-    showToast('Autofill is not available on this phone');
-    return;
-  }
-  setAutofillEnabled(true, true);
-});
-byId('openAutofillSettingsBtn').addEventListener('click', () => {
-  const bridge = window.AndroidVault;
-  if (bridge && typeof bridge.openAutofillSettings === 'function') {
-    try { bridge.openAutofillSettings(); } catch (e) {}
-  }
-});
-byId('openChromeAutofillSettingsBtn').addEventListener('click', () => {
-  const bridge = window.AndroidVault;
-  if (bridge && typeof bridge.openChromeAutofillSettings === 'function') {
-    try { bridge.openChromeAutofillSettings(); } catch (e) {}
-  }
-});
 byId('openGeneratorTabBtn').addEventListener('click', openGeneratorTab);
 byId('generatorBackBtn').addEventListener('click', closeGeneratorTab);
 byId('genGenerateBtn').addEventListener('click', generateSidebarPassword);

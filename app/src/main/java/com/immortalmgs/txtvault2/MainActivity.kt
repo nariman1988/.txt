@@ -106,60 +106,6 @@ class MainActivity : Activity() {
             runOnUiThread { if (!enabled) this@MainActivity.clearFingerprintCredential() }
         }
 
-        /** Android Autofill (API 26+): the web UI syncs the login list
-         *  here; TxtAutofillService reads it from AutofillStore. */
-        @android.webkit.JavascriptInterface
-        fun autofillAvailable(): Boolean = Build.VERSION.SDK_INT >= 26
-
-        @android.webkit.JavascriptInterface
-        fun hasAutofillCredentials(): Boolean =
-            Build.VERSION.SDK_INT >= 26 && AutofillStore.has(this@MainActivity)
-
-        @android.webkit.JavascriptInterface
-        fun setAutofillCredentials(json: String?) {
-            runOnUiThread {
-                if (!json.isNullOrEmpty()) AutofillStore.save(this@MainActivity, json)
-            }
-        }
-
-        @android.webkit.JavascriptInterface
-        fun setAutofillEnabled(enabled: Boolean) {
-            runOnUiThread { if (!enabled) AutofillStore.clear(this@MainActivity) }
-        }
-
-        /** Logins confirmed at the autofill save prompt, waiting to
-         *  be imported into the vault by the web UI on unlock. */
-        @android.webkit.JavascriptInterface
-        fun getPendingAutofillSaves(): String =
-            if (Build.VERSION.SDK_INT >= 26) {
-                AutofillStore.loadPending(this@MainActivity) ?: "[]"
-            } else {
-                "[]"
-            }
-
-        @android.webkit.JavascriptInterface
-        fun clearPendingAutofillSaves() {
-            runOnUiThread { AutofillStore.clearPending(this@MainActivity) }
-        }
-
-        @android.webkit.JavascriptInterface
-        fun getAutofillDebugLog(): String =
-            if (Build.VERSION.SDK_INT >= 26) AutofillStore.debugLog(this@MainActivity) else ""
-
-        @android.webkit.JavascriptInterface
-        fun openAutofillSettings() {
-            runOnUiThread { this@MainActivity.openAutofillSettingsNative() }
-        }
-
-        /** Opens Chrome's own settings page, where the user flips
-         *  "Autofill using another service" (required before recent
-         *  Chrome versions will delegate web-form autofill to any
-         *  third-party service at all). */
-        @android.webkit.JavascriptInterface
-        fun openChromeAutofillSettings() {
-            runOnUiThread { this@MainActivity.openChromeSettingsNative() }
-        }
-
         /** Optional vault setting: block screenshots/screen recording and
          *  blank the Recents thumbnail while enabled. */
         @android.webkit.JavascriptInterface
@@ -661,69 +607,6 @@ class MainActivity : Activity() {
                 "typeof handlePageShow === 'function') { handlePageShow({ persisted: true }); }"
         }
         view.evaluateJavascript(script, null)
-    }
-
-    private fun openAutofillSettingsNative() {
-        val candidates = listOf(
-            Intent(Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE)
-                .setData(Uri.parse("package:$packageName")),
-            Intent(Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE),
-            Intent(Settings.ACTION_SETTINGS),
-        )
-        for (intent in candidates) {
-            try {
-                startActivity(intent)
-                return
-            } catch (e: Exception) {
-                // Try the next, more general settings screen.
-            }
-        }
-        Toast.makeText(
-            this,
-            "Open Android Settings to choose an autofill service",
-            Toast.LENGTH_SHORT,
-        ).show()
-    }
-
-    private fun openChromeSettingsNative() {
-        val chromePackages = listOf(
-            "com.android.chrome",
-            "com.chrome.beta",
-            "com.chrome.dev",
-            "com.chrome.canary",
-        )
-        // Chrome's preference activity, scoped to the browser package,
-        // lands on Chrome Settings where "Autofill services" lives.
-        for (chromePackage in chromePackages) {
-            val intent = Intent(Intent.ACTION_APPLICATION_PREFERENCES).apply {
-                addCategory(Intent.CATEGORY_DEFAULT)
-                addCategory(Intent.CATEGORY_APP_BROWSER)
-                addCategory(Intent.CATEGORY_PREFERENCE)
-                setPackage(chromePackage)
-            }
-            try {
-                startActivity(intent)
-                return
-            } catch (e: Exception) {
-                // Try the next Chrome channel / fallback below.
-            }
-        }
-        for (chromePackage in chromePackages) {
-            val launch = packageManager.getLaunchIntentForPackage(chromePackage)
-            if (launch != null) {
-                try {
-                    startActivity(launch)
-                    return
-                } catch (e: Exception) {
-                    // Try the next Chrome channel.
-                }
-            }
-        }
-        Toast.makeText(
-            this,
-            "Chrome not found — open Chrome Settings > Autofill services",
-            Toast.LENGTH_SHORT,
-        ).show()
     }
 
     private fun notifyWeb(message: String) {
