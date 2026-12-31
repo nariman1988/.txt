@@ -48,7 +48,7 @@
             android:name=".SaveAutofillActivity"
             android:exported="false"
             android:excludeFromRecents="true"
-            android:theme="@android:style/Theme.Dialog.NoActionBar" />
+            android:theme="@android:style/Theme.Material.Dialog.NoActionBar" />
 
     </application>
 </manifest>
